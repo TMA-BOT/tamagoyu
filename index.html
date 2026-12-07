@@ -1202,17 +1202,28 @@ function saveMenus(opts){
   const data=JSON.parse(JSON.stringify({food:clean(FOOD_MENU),drink:clean(DRINK_MENU),fillings:clean(FILLINGS)}));
   try{localStorage.setItem('tamagoyu_menus',JSON.stringify(data));}catch(e){}
   const notify=opts&&opts.notify;
+  if(notify&&window._testModeOn){
+    alert('テストモード中なので、メニューは保存されません。\nページを読み込み直して本番に戻ってから変更してください。');
+    return Promise.resolve();
+  }
   if(window._db&&window._currentUser){
     let pr;
     try{pr=window._dbSet(window._dbRef(window._db,'menus'),data);}catch(e){pr=Promise.reject(e);}
     return Promise.resolve(pr).then(function(){
-      if(notify)showToast('メニューを保存しました');
+      if(!notify)return;
+      // 保存できたか、Firebase から読み直して確かめる
+      return window._dbGet(window._dbRef(window._db,'menus')).then(function(snap){
+        const v=snap.exists()?snap.val():null;
+        const names=function(a){return JSON.stringify(Object.values(a||{}).filter(function(x){return x;}).map(function(m){return [m.name,m.price];}));};
+        if(v&&names(v.food)===names(data.food))showToast('✓ メニューを保存しました（'+data.food.length+'品）');
+        else alert('⚠ メニューを保存しましたが、Firebase の内容が違っています。\n別の端末が古いメニューで上書きした可能性があります。\nほかの端末のページも読み込み直してください。');
+      }).catch(function(){showToast('✓ メニューを保存しました');});
     }).catch(function(e){
       console.error(e);
-      if(notify)showToast('⚠ メニューを保存できませんでした（通信・権限を確認してください）');
+      if(notify)alert('⚠ メニューを保存できませんでした。\n理由：'+((e&&(e.code||e.message))||e)+'\n\n「PERMISSION_DENIED」なら、このアカウントにメニューを書き込む権限がありません（Firebase のルール・役割の設定）。');
     });
   }
-  if(notify)showToast('メニューを保存しました（この端末のみ・ログインするとみんなに反映）');
+  if(notify)alert('ログインしていないため、メニューはこの端末にだけ保存されました。\nログインしてから変更すると、全部の端末に反映されます。');
   return Promise.resolve();
 }
 function migrateDrinkMenu(drinkArr){

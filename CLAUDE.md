@@ -300,6 +300,7 @@ CSV取込では団体・ツアーが1部屋にまとめて入るため、そこ�
 - **メニューの保存**（`saveMenus()`）：Firebase `menus` ＋ localStorage。Firebase は `undefined` の入った値で `set` が例外になり保存されない（再読み込みでメニューが戻っていた原因）ので、保存前に JSON で取り除く。`saveMenus({notify:true})` で成否をお知らせ
   - ログイン中は `loadMenus()` が `menus` を `_dbOnValue` でつなぎっぱなしにする（ほかの端末の変更がすぐ反映）。メニュー管理を開いている間は上書きしない
   - メニュー管理は ✕・外側タップ・「保存して閉じる」のどれで閉じても保存する（`closeMgr()`）
+  - 保存後に Firebase から読み直して確かめ、結果を出す（✓保存しました（n品）／⚠ 理由つきの失敗（PERMISSION_DENIED など）／⚠ 別の端末に上書きされた／未ログイン／テストモード中は保存しない）
 - **料飲のメニュー管理**（📝 別注・品目・割り方・具材。`openMenuMgmtModal()`）は別の画面。開けるのは admin・ryoin・ryoin_lead・front（staff は開けない。現場の希望で今のまま）。`saveMenuData()` で localStorage ＋ Firebase `menuData`（品目名がキーになるので各項目を JSON 文字列で保存）。以前は端末にしか保存していなかった
   - ログイン中は `menuData` もつなぎっぱなし（`_applyMenuData()`）。Firebase に無ければ最初にログインした端末の内容を保存。編集中（モーダル表示中）は上書きしない。具材は `menus` 側（`saveMenus()`）
 - **manualAssign**: 全save/load関数に必ず含める（過去に抜けて無言バグが発生）
