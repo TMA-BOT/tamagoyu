@@ -285,6 +285,9 @@ CSV取込では団体・ツアーが1部屋にまとめて入るため、そこ�
 
 ## Firebase構成
 
+- ほかの端末の変更（`startRealtimeSync()` の `dates/` 受信）で描き直すときは、`#main-scroll-default` とページのスクロール位置を戻す。画面の位置を端末どうしで合わせる仕組みはない
+- `buildLunchList()` は描き直しても「本日の集計」を開いたままにする（中身は `_buildLunchListInner()`）
+
 - `window._db` — Firebaseデータベースインスタンス
 - `window._currentUser` — 現在のログインユーザー
 - `_dbGet(path)` — データ取得ヘルパー

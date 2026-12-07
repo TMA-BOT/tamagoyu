@@ -1362,7 +1362,12 @@ function startRealtimeSync(key){
     restoreSignData(key);
     CHECKOUT_ROOMS=[];GUESTS.forEach(function(g){if(g.checkedOut&&CHECKOUT_ROOMS.indexOf(g.room)===-1)CHECKOUT_ROOMS.push(g.room);});
     checkLunchNotify(newLunches);
+    // ほかの端末の変更で描き直すとき、見ている位置が動かないようにスクロール位置を戻す
+    const ms=document.getElementById('main-scroll-default');
+    const st=ms?ms.scrollTop:0,wy=window.scrollY;
     buildGuests();if(mealTab==='lunch')buildLunchList();else if(mealTab==='betchu')buildBetchuList();else buildMeals();buildCleaning();
+    if(ms&&ms.scrollTop!==st)ms.scrollTop=st;
+    if(window.scrollY!==wy)window.scrollTo(0,wy);
   });
 }
 function loadDateData(d,carryOver){
@@ -4011,7 +4016,17 @@ function printBetchu(idx){
       +'<div style="margin-top:8px;font-size:11px;color:#666;">受付時間：'+escHtml(b.createdAt||'')+'　印刷：'+dateStr+'</div>',
   });
 }
+// 描き直しても「本日の集計」を開いたままにする（閉じると画面の高さが変わって位置がずれるため）
 function buildLunchList(){
+  const sb=document.getElementById('summary-body');
+  const open=!!(sb&&sb.style.display!=='none');
+  _buildLunchListInner();
+  if(open){
+    const b=document.getElementById('summary-body'),a=document.getElementById('summary-arrow');
+    if(b&&b.style.display==='none'){b.style.display='';if(a)a.textContent='▲';}
+  }
+}
+function _buildLunchListInner(){
   const list=document.getElementById('lunch-list');if(!list)return;
   // 通知ボタンは常に表示・状態を維持
   const notifyBtn='<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">'
