@@ -80,8 +80,8 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
 .rcard-num{font-size:15px;font-weight:700;margin-bottom:4px;}.rcard-meta{font-size:12px;color:var(--text);font-weight:500;margin-bottom:2px;}
 .rcard-betchu{font-size:11px;margin-top:4px;padding:3px 7px;background:var(--amber-l);color:#7c2d12;border-radius:6px;line-height:1.45;}
 .rcard-betchu .alg{color:var(--red);font-weight:700;}
-.nd-udon{color:#1d4ed8;font-weight:800;}
-.nd-soba{color:#92400e;font-weight:800;}
+.nd-udon{color:#1d4ed8;font-weight:800;white-space:nowrap;}
+.nd-soba{color:#fff;background:#b45309;border-radius:4px;padding:0 4px;margin:0 1px;font-weight:800;white-space:nowrap;}
 .rcard-note{font-size:11px;color:var(--red);font-weight:600;margin-top:4px;padding:3px 7px;background:var(--red-l);border-radius:6px;display:inline-block;}
 .rcard-meals{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;}
 .meal-badge{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;}
@@ -3262,7 +3262,7 @@ function lunchVariantHtml(name){
   if(g.noodles.length>1){
     h+='<div style="display:flex;gap:6px;">'
       +btn(p.noodle==='udon','うどん','pickLunchVariant(this,\'noodle\',\'udon\')','#1d4ed8',!g.find('udon',p.set))
-      +btn(p.noodle==='soba',escHtml(g.sobaWord),'pickLunchVariant(this,\'noodle\',\'soba\')','#92400e',!g.find('soba',p.set))
+      +btn(p.noodle==='soba',escHtml(g.sobaWord),'pickLunchVariant(this,\'noodle\',\'soba\')','#b45309',!g.find('soba',p.set))
       +'</div>';
   }
   if(g.hasSet&&g.hasSingle){
@@ -4536,7 +4536,7 @@ function openMenuManager(){
         if(g.noodles.length){
           ['udon','soba'].forEach(function(n){
             const on=g.noodles.indexOf(n)!==-1;
-            addChip(on,n==='udon'?'うどん':g.sobaWord,n==='udon'?'#1d4ed8':'#92400e',function(want){
+            addChip(on,n==='udon'?'うどん':g.sobaWord,n==='udon'?'#1d4ed8':'#b45309',function(want){
               if(!want){
                 if(g.noodles.length<2){showToast('うどん・そばのどちらかは残してください');return;}
                 if(!confirm((n==='udon'?'うどん':g.sobaWord)+'の'+g.items.filter(function(it){return it.p.noodle===n;}).length+'品を削除しますか？'))return;
@@ -4787,7 +4787,7 @@ function openMenuManager(){
       l.appendChild(c);l.appendChild(document.createTextNode(label));foodAdd.appendChild(l);return c;
     };
     const fUdon=mkChk('うどん','#1d4ed8');
-    const fSoba=mkChk('そば','#92400e');
+    const fSoba=mkChk('そば','#b45309');
     const fSet=mkChk('🍙 おにぎりセット','var(--green)');
     const fSetPrice=document.createElement('input');fSetPrice.type='number';fSetPrice.placeholder='セットの値段';
     fSetPrice.style.cssText='width:96px;border:.5px solid var(--border2);border-radius:6px;padding:5px 7px;font-size:12px;background:var(--bg);color:var(--text);';
