@@ -1269,7 +1269,7 @@ function _applyMenus(d){
   return before!==JSON.stringify([d.food?FOOD_MENU:null,DRINK_MENU]);
 }
 // ログイン中はメニューを Firebase とつなぎっぱなしにする（ほかの端末で変えたらすぐ反映）
-let _menusUnsub=null,_menusUser=null;
+let _menusUnsub=null,_menusUser=null,_menuDataUnsub=null;
 function loadMenus(){
   if(window._db&&window._currentUser){
     if(_menusUnsub&&_menusUser===window._currentUser)return;
@@ -1283,6 +1283,15 @@ function loadMenus(){
       if(needSave)saveMenus();
       else{try{localStorage.setItem('tamagoyu_menus',JSON.stringify({food:FOOD_MENU,drink:DRINK_MENU,fillings:FILLINGS}));}catch(e){}}
     },function(e){console.error(e);_menusUnsub=null;});
+    // 料飲のメニュー管理（別注・品目・割り方）もつなぐ
+    if(_menuDataUnsub){try{_menuDataUnsub();}catch(e){}}
+    _menuDataUnsub=window._dbOnValue(window._dbRef(window._db,'menuData'),function(snap){
+      // まだ Firebase に無ければ、この端末のメニューを最初の内容として保存する
+      if(!snap.exists()){saveMenuData();return;}
+      const ov=document.getElementById('menu-mgmt-overlay');
+      if(ov&&ov.style.display==='block')return; // 編集中は上書きしない（操作ごとに保存している）
+      _applyMenuData(snap.val());
+    },function(e){console.error(e);});
     return;
   }
   try{const raw=localStorage.getItem('tamagoyu_menus');if(raw){const d=JSON.parse(raw);if(d.food){FOOD_MENU=migrateFoodMenu(d.food);}if(d.fillings&&Array.isArray(d.fillings))FILLINGS=d.fillings;if(d.drink){DRINK_MENU=migrateDrinkMenu(d.drink);saveMenus();}else{saveMenus();}}}catch(e){}
@@ -7526,7 +7535,9 @@ function mmRenderWari(){
   tamSec.appendChild(tamInner);
   body.appendChild(tamSec);
 }
-function saveMenuData(){
+// 料飲のメニュー管理（別注・品目・割り方）の保存。端末（localStorage）＋ Firebase の menuData
+// 品目名をキーに使うので（Firebase のキーに使えない文字がありうる）、それぞれ JSON の文字列で保存する
+function _saveMenuDataLocal(){
   try{
     localStorage.setItem('menu_betchu',JSON.stringify(BETCHU_MENU));
     localStorage.setItem('menu_drink',JSON.stringify(DRINK_CATEGORIES));
@@ -7534,6 +7545,40 @@ function saveMenuData(){
     localStorage.setItem('menu_liqueur_wari',JSON.stringify(LIQUEUR_WARI_DATA));
     localStorage.setItem('menu_tamagoyushochu_size',JSON.stringify(TAMAGOYUSHOCHU_SIZE_DATA));
   }catch(e){}
+}
+function saveMenuData(){
+  _saveMenuDataLocal();
+  if(!(window._db&&window._currentUser))return;
+  const data={
+    betchu:JSON.stringify(BETCHU_MENU),drink:JSON.stringify(DRINK_CATEGORIES),
+    shochuWari:JSON.stringify(SHOCHU_WARI_DATA),liqueurWari:JSON.stringify(LIQUEUR_WARI_DATA),
+    tamSize:JSON.stringify(TAMAGOYUSHOCHU_SIZE_DATA),updatedAt:Date.now()
+  };
+  const fail=function(e){console.error(e);showToast('⚠ メニューを保存できませんでした（通信・権限を確認してください）');};
+  try{Promise.resolve(window._dbSet(window._dbRef(window._db,'menuData'),data)).catch(fail);}catch(e){fail(e);}
+}
+// Firebase の menuData を反映
+function _applyMenuData(d){
+  if(!d)return;
+  const pj=function(v){try{return v?JSON.parse(v):null;}catch(e){return null;}};
+  const b=pj(d.betchu);if(Array.isArray(b))BETCHU_MENU=b;
+  const dr=pj(d.drink);
+  if(dr&&typeof dr==='object'&&!Array.isArray(dr)){
+    Object.keys(DRINK_CATEGORIES).forEach(function(k){Reflect.deleteProperty(DRINK_CATEGORIES,k);});
+    Object.assign(DRINK_CATEGORIES,dr);
+  }
+  const sw=pj(d.shochuWari);if(sw&&typeof sw==='object')SHOCHU_WARI_DATA=sw;
+  const lw=pj(d.liqueurWari);if(lw&&typeof lw==='object')LIQUEUR_WARI_DATA=lw;
+  const ts=pj(d.tamSize);if(Array.isArray(ts))TAMAGOYUSHOCHU_SIZE_DATA.splice(0,TAMAGOYUSHOCHU_SIZE_DATA.length,...ts);
+  _ensureTamagoyuBottles();
+  _saveMenuDataLocal();
+}
+function _ensureTamagoyuBottles(){
+  var shochu=DRINK_CATEGORIES['焼酎'];
+  if(shochu&&shochu.indexOf('玉子湯麦焼酎')===-1)shochu.push('玉子湯麦焼酎');
+  if(shochu&&shochu.indexOf('玉子湯芋焼酎')===-1)shochu.push('玉子湯芋焼酎');
+  Reflect.deleteProperty(SHOCHU_WARI_DATA,'玉子湯麦焼酎');
+  Reflect.deleteProperty(SHOCHU_WARI_DATA,'玉子湯芋焼酎');
 }
 function loadMenuData(){
   try{
