@@ -4255,7 +4255,42 @@ function buildLunchList(){
   const summaryKeys=sortedKeys;
   const drinkKeys=Object.keys(drinkMerged);
   if(summaryKeys.length||drinkKeys.length){
-    summaryKeys.forEach(function(k){renderSummaryItem(k,simpleSummary[k].qty,simpleSummary[k].price);});
+    // 味付けごとにまとめる（うどん／そば・おにぎりセット・大盛りは中の内訳に）
+    const flavorOrder=[],flavors={};
+    summaryKeys.forEach(function(k){
+      const oomori=/（大盛）$/.test(k);
+      const name=oomori?k.replace(/（大盛）$/,''):k;
+      const pp=parseLunchMenuName(name);
+      const key=(pp.noodle||pp.set)?pp.base:name; // うどん・そば・セットの付かない品はそのまま
+      if(!flavors[key]){flavors[key]={label:key,qty:0,price:0,rows:[]};flavorOrder.push(key);}
+      const f=flavors[key];
+      f.qty+=simpleSummary[k].qty;f.price+=simpleSummary[k].price;
+      const parts=[];
+      if(pp.noodle)parts.push(pp.noodle==='udon'?'うどん':pp.sobaWord);
+      if(pp.set)parts.push('🍙セット');
+      if(oomori)parts.push('大盛');
+      f.rows.push({label:parts.length?parts.join('・'):'単品',qty:simpleSummary[k].qty,price:simpleSummary[k].price});
+    });
+    flavorOrder.forEach(function(key){
+      const f=flavors[key];
+      // 内訳が「単品」1行だけの品は今までどおり1行で出す
+      if(f.rows.length===1&&f.rows[0].label==='単品'){renderSummaryItem(key,f.qty,f.price);return;}
+      summaryHtml+='<div style="padding:6px 8px;background:var(--surface2);border-radius:8px;">'
+        +'<div style="display:flex;align-items:center;justify-content:space-between;">'
+        +'<span style="font-size:12px;font-weight:700;color:var(--text);">'+escHtml(f.label)+'</span>'
+        +'<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'
+        +'<span style="font-size:14px;font-weight:800;color:var(--text);">計'+f.qty+'食</span>'
+        +'<span style="font-size:11px;color:var(--t3);">¥'+f.price.toLocaleString()+'</span>'
+        +'</div></div>'
+        +'<div style="margin-top:4px;padding-left:10px;border-left:2px solid var(--border2);display:flex;flex-direction:column;gap:2px;">'
+        +f.rows.map(function(r){
+          return '<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--t2);">'
+            +'<span>'+noodleColorize(escHtml(r.label))+'</span>'
+            +'<span style="display:flex;gap:8px;"><b style="color:var(--text);">'+r.qty+'食</b><span style="color:var(--t3);min-width:52px;text-align:right;">¥'+r.price.toLocaleString()+'</span></span>'
+            +'</div>';
+        }).join('')
+        +'</div></div>';
+    });
     if(drinkKeys.length){
       summaryHtml+='<div style="font-size:11px;font-weight:600;color:var(--t3);margin:8px 0 4px;">ドリンク</div>';
       drinkKeys.forEach(function(k){
@@ -4268,21 +4303,6 @@ function buildLunchList(){
           +'<span style="font-size:11px;color:var(--t3);">¥'+d.price.toLocaleString()+'</span>'
           +'</div></div></div>';
       });
-    }
-    // 蕎麦・うどん総計（一番下）
-    const sobaTotal={qty:0,price:0},udonTotal={qty:0,price:0};
-    summaryKeys.forEach(function(k){
-      const base=k.replace('（大盛）','');
-      if(base.indexOf('蕎麦')!==-1||base.indexOf('そば')!==-1){sobaTotal.qty+=simpleSummary[k].qty;sobaTotal.price+=simpleSummary[k].price;}
-      else if(base.indexOf('うどん')!==-1){udonTotal.qty+=simpleSummary[k].qty;udonTotal.price+=simpleSummary[k].price;}
-    });
-    if(sobaTotal.qty>0||udonTotal.qty>0){
-      summaryHtml+='<div style="margin-top:8px;padding:8px 10px;background:var(--blue-l);border-radius:8px;">'
-        +'<div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:4px;">そば・うどん総計</div>'
-        +'<div style="display:flex;gap:12px;">';
-      if(sobaTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">'+noodleColorize('そば')+' '+sobaTotal.qty+'食</span>';
-      if(udonTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">'+noodleColorize('うどん')+' '+udonTotal.qty+'食</span>';
-      summaryHtml+='</div></div>';
     }
   } else {
     summaryHtml+='<div style="text-align:center;color:var(--t3);font-size:12px;padding:8px;">注文データがありません</div>';
