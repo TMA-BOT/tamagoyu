@@ -1231,6 +1231,11 @@ function migrateFoodMenu(foodArr){
   if(!Array.isArray(foodArr))return foodArr;
   let changed=false;
   return foodArr.map(function(m){
+    // 単品「玉子湯豆乳担々麺」とセットの名前がずれていたので、セットの名前をそろえて1つにまとめる
+    if(m&&m.name==='玉子湯担々豆乳麺（おにぎりセット）'){
+      changed=true;
+      return Object.assign({},m,{name:'玉子湯豆乳担々麺（おにぎりセット）'});
+    }
     if(m&&m.name==='おにぎりセット（肉味噌・大葉・梅）'){
       changed=true;
       return Object.assign({},m,{name:'おにぎりセット（大葉味噌・肉生姜）'});
@@ -4453,12 +4458,14 @@ function openMenuManager(){
         });
         top.appendChild(mv);
         const nameIn=document.createElement('input');
-        nameIn.type='text';nameIn.value=g.isGroup?g.base:g.items[0].m.name;
+        nameIn.type='text';nameIn.value=g.base;
         nameIn.style.cssText='flex:1;min-width:0;border:.5px solid var(--border2);border-radius:6px;padding:6px 8px;font-size:13px;font-weight:700;background:var(--bg);color:var(--text);';
         nameIn.addEventListener('change',function(){
-          const v=this.value.trim();if(!v){this.value=g.isGroup?g.base:g.items[0].m.name;return;}
-          if(g.isGroup)g.items.forEach(function(it){it.m.name=lunchMenuName(v,it.p.noodle,it.p.set,it.p.sobaWord);});
-          else g.items[0].m.name=v;
+          const v=this.value.trim();if(!v){this.value=g.base;return;}
+          // うどん・そば・（おにぎりセット）の部分はそのままで、味付けの名前だけを変える。
+          // ほかの味付けと同じ名前にすると1つにまとまる（名前のずれで分かれていたものを直せる）
+          g.items.forEach(function(it){it.m.name=lunchMenuName(v,it.p.noodle,it.p.set,it.p.sobaWord);});
+          flatten(buildLunchMenuGroups(FOOD_MENU));
           renderList();
         });
         top.appendChild(nameIn);
