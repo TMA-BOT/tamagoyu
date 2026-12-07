@@ -1195,10 +1195,25 @@ function toggleNotify(){
     btn.style.borderColor=_notifyEnabled?'var(--green)':'var(--border2)';
   }
 }
-function saveMenus(){
-  const data={food:FOOD_MENU,drink:DRINK_MENU,fillings:FILLINGS};
-  if(window._db&&window._currentUser){window._dbSet(window._dbRef(window._db,'menus'),data).catch(function(e){console.error(e);});}
+// メニューを保存（Firebase の menus ＋ 端末の localStorage）。notify:true なら結果をお知らせする
+function saveMenus(opts){
+  // Firebase は undefined の入った値を保存できない（例外になって保存されず、再読み込みで戻っていた）ので取り除く
+  const clean=function(a){return (Array.isArray(a)?a:[]).filter(function(x){return x!=null;});};
+  const data=JSON.parse(JSON.stringify({food:clean(FOOD_MENU),drink:clean(DRINK_MENU),fillings:clean(FILLINGS)}));
   try{localStorage.setItem('tamagoyu_menus',JSON.stringify(data));}catch(e){}
+  const notify=opts&&opts.notify;
+  if(window._db&&window._currentUser){
+    let pr;
+    try{pr=window._dbSet(window._dbRef(window._db,'menus'),data);}catch(e){pr=Promise.reject(e);}
+    return Promise.resolve(pr).then(function(){
+      if(notify)showToast('メニューを保存しました');
+    }).catch(function(e){
+      console.error(e);
+      if(notify)showToast('⚠ メニューを保存できませんでした（通信・権限を確認してください）');
+    });
+  }
+  if(notify)showToast('メニューを保存しました（この端末のみ・ログインするとみんなに反映）');
+  return Promise.resolve();
 }
 function migrateDrinkMenu(drinkArr){
   if(!Array.isArray(drinkArr))return drinkArr;
@@ -1243,17 +1258,31 @@ function migrateFoodMenu(foodArr){
     return m;
   });
 }
+// Firebase のメニューを読み込んで反映。直した（名前の移行など）ときだけ true
+function _applyMenus(d){
+  if(!d)return false;
+  const before=JSON.stringify([d.food||null,d.drink||null]);
+  if(d.food)FOOD_MENU=migrateFoodMenu(Object.values(d.food).filter(function(x){return x;}));
+  if(d.fillings)FILLINGS=Object.values(d.fillings).filter(function(x){return x;});
+  if(d.drink)DRINK_MENU=migrateDrinkMenu(Object.values(d.drink).filter(function(x){return x;}));
+  if(!d.drink)return true; // ドリンクが未保存なら今のドリンクを足して保存
+  return before!==JSON.stringify([d.food?FOOD_MENU:null,DRINK_MENU]);
+}
+// ログイン中はメニューを Firebase とつなぎっぱなしにする（ほかの端末で変えたらすぐ反映）
+let _menusUnsub=null,_menusUser=null;
 function loadMenus(){
   if(window._db&&window._currentUser){
-    window._dbGet(window._dbRef(window._db,'menus')).then(function(snap){
-      if(snap.exists()){
-        const d=snap.val();
-        if(d.food){FOOD_MENU=migrateFoodMenu(d.food);}
-        if(d.fillings&&Array.isArray(d.fillings))FILLINGS=d.fillings;
-        if(d.drink){DRINK_MENU=migrateDrinkMenu(d.drink);saveMenus();}
-        else if(d.food){saveMenus();}
-      }
-    }).catch(function(){});
+    if(_menusUnsub&&_menusUser===window._currentUser)return;
+    if(_menusUnsub){try{_menusUnsub();}catch(e){}}
+    _menusUser=window._currentUser;
+    _menusUnsub=window._dbOnValue(window._dbRef(window._db,'menus'),function(snap){
+      if(!snap.exists())return;
+      // メニュー管理で編集中は上書きしない（閉じるときに保存される）
+      if(document.getElementById('menu-mgr-overlay'))return;
+      const needSave=_applyMenus(snap.val());
+      if(needSave)saveMenus();
+      else{try{localStorage.setItem('tamagoyu_menus',JSON.stringify({food:FOOD_MENU,drink:DRINK_MENU,fillings:FILLINGS}));}catch(e){}}
+    },function(e){console.error(e);_menusUnsub=null;});
     return;
   }
   try{const raw=localStorage.getItem('tamagoyu_menus');if(raw){const d=JSON.parse(raw);if(d.food){FOOD_MENU=migrateFoodMenu(d.food);}if(d.fillings&&Array.isArray(d.fillings))FILLINGS=d.fillings;if(d.drink){DRINK_MENU=migrateDrinkMenu(d.drink);saveMenus();}else{saveMenus();}}}catch(e){}
@@ -4385,7 +4414,14 @@ function openMenuManager(){
   const overlay=document.createElement('div');
   overlay.id='menu-mgr-overlay';
   overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;';
-  overlay.onclick=function(e){if(e.target===overlay)overlay.remove();};
+  // 閉じるとき（✕・外側をタップ・保存して閉じる）は必ず保存する（以前は✕などで閉じると保存されず、再読み込みで戻っていた）
+  const closeMgr=function(){
+    if(!document.body.contains(overlay))return;
+    overlay.remove();
+    saveMenus({notify:true});
+    if(typeof buildLunchList==='function')buildLunchList();
+  };
+  overlay.onclick=function(e){if(e.target===overlay)closeMgr();};
 
   function buildContent(){
     overlay.innerHTML='';
@@ -4396,7 +4432,8 @@ function openMenuManager(){
     // タイトル
     const title=document.createElement('div');
     title.style.cssText='font-size:15px;font-weight:700;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;';
-    title.innerHTML='⚙ メニュー管理<button onclick="document.getElementById(\'menu-mgr-overlay\').remove()" style="background:none;border:none;font-size:18px;color:var(--t3);cursor:pointer;">✕</button>';
+    title.innerHTML='⚙ メニュー管理<button type="button" class="mm-close" style="background:none;border:none;font-size:18px;color:var(--t3);cursor:pointer;">✕</button>';
+    title.querySelector('.mm-close').addEventListener('click',closeMgr);
     box.appendChild(title);
 
     // タブ（フード / ドリンク）
@@ -4778,12 +4815,7 @@ function openMenuManager(){
     const saveBtn=document.createElement('button');
     saveBtn.type='button';saveBtn.textContent='保存して閉じる';
     saveBtn.style.cssText='width:100%;padding:12px;border-radius:var(--r);border:none;background:var(--green);color:#fff;font-size:13px;font-weight:700;cursor:pointer;';
-    saveBtn.addEventListener('click',function(){
-      overlay.remove();
-      saveMenus();
-      buildLunchList();
-      showToast('メニューを更新しました');
-    });
+    saveBtn.addEventListener('click',closeMgr);
     box.appendChild(saveBtn);
     overlay.appendChild(box);
   }
