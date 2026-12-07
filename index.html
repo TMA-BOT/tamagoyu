@@ -80,6 +80,8 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
 .rcard-num{font-size:15px;font-weight:700;margin-bottom:4px;}.rcard-meta{font-size:12px;color:var(--text);font-weight:500;margin-bottom:2px;}
 .rcard-betchu{font-size:11px;margin-top:4px;padding:3px 7px;background:var(--amber-l);color:#7c2d12;border-radius:6px;line-height:1.45;}
 .rcard-betchu .alg{color:var(--red);font-weight:700;}
+.nd-udon{color:#1d4ed8;font-weight:800;}
+.nd-soba{color:#92400e;font-weight:800;}
 .rcard-note{font-size:11px;color:var(--red);font-weight:600;margin-top:4px;padding:3px 7px;background:var(--red-l);border-radius:6px;display:inline-block;}
 .rcard-meals{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;}
 .meal-badge{font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;}
@@ -3143,14 +3145,154 @@ let DRINK_MENU=[
   {name:'オレンジジュース',price:400},
 ];
 const BOTTLE_BEER_BRANDS=['アサヒ','キリン'];
+// ===== ランチのメニューを味付けでまとめる（うどん／そば、単品／おにぎりセット） =====
+// メニューは今までどおり1品ずつ（例：「きのこたっぷり玉子湯そば（おにぎりセット）」）で保存し、
+// 画面の上だけで「きのこたっぷり玉子湯」1つにまとめて見せる。名前の決まりで自動的にまとめる：
+//   味付けの名前 ＋ うどん／そば（蕎麦） ＋ （おにぎりセット）
+const LUNCH_SET_SUFFIX='（おにぎりセット）';
+function parseLunchMenuName(name){
+  let base=String(name||'').trim(),set=false,noodle='',sobaWord='そば';
+  const m=base.match(/^(.+?)\s*[（(]\s*おにぎりセット\s*[)）]\s*$/);
+  if(m){set=true;base=m[1];}
+  const n=base.match(/^(.+?)(うどん|そば|蕎麦)$/);
+  if(n){noodle=n[2]==='うどん'?'udon':'soba';if(n[2]!=='うどん')sobaWord=n[2];base=n[1];}
+  return {base:base,noodle:noodle,set:set,sobaWord:sobaWord};
+}
+function lunchMenuName(base,noodle,set,sobaWord){
+  return base+(noodle==='udon'?'うどん':noodle==='soba'?(sobaWord||'そば'):'')+(set?LUNCH_SET_SUFFIX:'');
+}
+// FOOD_MENU を味付けごとのまとまりにする（メニューの並び順を保つ）
+function buildLunchMenuGroups(menu){
+  const byBase={},order=[];
+  (menu||[]).forEach(function(m,i){
+    const p=parseLunchMenuName(m.name);
+    if(!byBase[p.base]){byBase[p.base]={base:p.base,items:[]};order.push(p.base);}
+    byBase[p.base].items.push({m:m,p:p,i:i});
+  });
+  return order.map(function(b){
+    const g=byBase[b];
+    g.isGroup=g.items.length>1;
+    g.noodles=[];
+    g.items.forEach(function(it){if(it.p.noodle&&g.noodles.indexOf(it.p.noodle)===-1)g.noodles.push(it.p.noodle);});
+    g.noodles.sort(function(a,c){return a==='udon'?-1:c==='udon'?1:0;}); // うどん→そばの順
+    g.hasSet=g.items.some(function(it){return it.p.set;});
+    g.hasSingle=g.items.some(function(it){return !it.p.set;});
+    g.sobaWord=(g.items.find(function(it){return it.p.noodle==='soba';})||{p:{sobaWord:'そば'}}).p.sobaWord;
+    g.find=function(noodle,set){return g.items.find(function(it){return it.p.noodle===noodle&&it.p.set===set;});};
+    return g;
+  });
+}
+function _lunchGroupOf(name){
+  const p=parseLunchMenuName(name);
+  return buildLunchMenuGroups(FOOD_MENU).find(function(g){return g.isGroup&&g.base===p.base;})||null;
+}
+// うどん・そばの文字に色を付ける（エスケープ済みの文字列に使う）
+function noodleColorize(html){
+  return String(html).replace(/うどん/g,'<span class="nd-udon">うどん</span>').replace(/(そば|蕎麦)/g,'<span class="nd-soba">$1</span>');
+}
+// 伝票の行：まとめた選択欄の選択肢
+function lunchPickOptions(curName){
+  const groups=buildLunchMenuGroups(FOOD_MENU);
+  const cur=curName?parseLunchMenuName(curName):null;
+  let found=false;
+  let h='<option value="">選択してください</option>';
+  groups.forEach(function(g){
+    if(g.isGroup){
+      const sel=cur&&cur.base===g.base&&!!g.find(cur.noodle,cur.set);
+      if(sel)found=true;
+      const minP=Math.min.apply(null,g.items.map(function(it){return it.m.price||0;}));
+      // うどん・そばは下のボタンで選ぶので、選択欄には味付けの名前だけを出す（1種類しかないときは付ける）
+      const label=g.base+(g.noodles.length===1?(g.noodles[0]==='udon'?'うどん':g.sobaWord):'');
+      h+='<option value="g:'+escHtml(g.base)+'"'+(sel?' selected':'')+'>'+escHtml(label)+' ¥'+minP.toLocaleString()+'〜</option>';
+    } else {
+      const m=g.items[0].m;
+      const sel=curName===m.name;
+      if(sel)found=true;
+      h+='<option value="m:'+escHtml(m.name)+'"'+(sel?' selected':'')+'>'+escHtml(m.name)+' ¥'+(m.price||0).toLocaleString()+'</option>';
+    }
+  });
+  // 今のメニューにない品物（前のメニューで入れた伝票など）も、元の名前のまま残す
+  if(curName&&!found)h+='<option value="m:'+escHtml(curName)+'" selected>'+escHtml(curName)+'（登録外）</option>';
+  return h;
+}
+// 伝票の行：うどん／そば、単品／おにぎりセットのボタン
+function lunchVariantHtml(name){
+  const g=_lunchGroupOf(name);
+  if(!g)return '';
+  const p=parseLunchMenuName(name);
+  const btn=function(on,label,onclick,col,disabled){
+    return '<button type="button" onclick="'+onclick+'"'+(disabled?' disabled':'')+' style="flex:1;min-width:64px;padding:7px 6px;border-radius:20px;font-size:13px;font-weight:800;cursor:'+(disabled?'default':'pointer')+';'
+      +'border:2px solid '+(on?col:'var(--border2)')+';background:'+(on?col:'#fff')+';color:'+(on?'#fff':disabled?'var(--t3)':col)+';opacity:'+(disabled?'.4':'1')+';">'+label+'</button>';
+  };
+  let h='';
+  if(g.noodles.length>1){
+    h+='<div style="display:flex;gap:6px;">'
+      +btn(p.noodle==='udon','うどん','pickLunchVariant(this,\'noodle\',\'udon\')','#1d4ed8',!g.find('udon',p.set))
+      +btn(p.noodle==='soba',escHtml(g.sobaWord),'pickLunchVariant(this,\'noodle\',\'soba\')','#92400e',!g.find('soba',p.set))
+      +'</div>';
+  }
+  if(g.hasSet&&g.hasSingle){
+    const single=g.find(p.noodle,false),set=g.find(p.noodle,true);
+    const diff=single&&set?(set.m.price-single.m.price):0;
+    h+='<div style="display:flex;gap:6px;margin-top:'+(h?'6px':'0')+';">'
+      +btn(!p.set,'単品','pickLunchVariant(this,\'set\',\'0\')','var(--green)',!single)
+      +btn(p.set,'🍙 おにぎりセット'+(diff>0?' +¥'+diff.toLocaleString():''),'pickLunchVariant(this,\'set\',\'1\')','var(--green)',!set)
+      +'</div>';
+  }
+  return h?'<div style="padding:6px 8px;background:var(--surface2);border-radius:var(--r);margin-top:4px;">'+h+'</div>':'';
+}
+function _lunchRowOomori(row){return parseInt((row.querySelector('.lm-omakase-qty')||{}).textContent)||0;}
+function _lunchSetReal(row,name,keepOomori){
+  const real=row.querySelector('.lm-item-select');
+  const prevOq=keepOomori?_lunchRowOomori(row):0;
+  real.value=name;
+  const v=row.querySelector('.lm-variant');
+  if(v)v.innerHTML=name?lunchVariantHtml(name):'';
+  onFoodSelectChange(real);
+  // うどん⇔そばなどを切り替えても大盛りの選択は残す
+  if(prevOq>0&&row.querySelector('.lm-oomori')){
+    const qty=parseInt((row.querySelector('.lm-qty')||{}).textContent)||1;
+    _oomoriRedraw(row,qty,Math.min(prevOq,qty));
+    calcLunchTotal();
+  }
+}
+// まとめた選択欄を選んだとき
+function onLunchPick(sel){
+  const row=sel.closest('[data-type]');if(!row)return;
+  const v=sel.value;
+  if(!v){_lunchSetReal(row,'',false);return;}
+  if(v.indexOf('m:')===0){_lunchSetReal(row,v.slice(2),false);return;}
+  const g=buildLunchMenuGroups(FOOD_MENU).find(function(x){return x.base===v.slice(2);});
+  if(!g)return;
+  // 最初は単品・メニューの並びで先のもの
+  const first=g.items.find(function(it){return !it.p.set;})||g.items[0];
+  _lunchSetReal(row,first.m.name,false);
+}
+// うどん／そば、単品／おにぎりセットのボタン
+function pickLunchVariant(btn,kind,val){
+  const row=btn.closest('[data-type]');if(!row)return;
+  const real=row.querySelector('.lm-item-select');
+  const p=parseLunchMenuName(real.value);
+  const g=_lunchGroupOf(real.value);if(!g)return;
+  const noodle=kind==='noodle'?val:p.noodle;
+  const set=kind==='set'?val==='1':p.set;
+  const hit=g.find(noodle,set)||(kind==='noodle'?g.find(noodle,!set):g.find(p.noodle==='udon'?'soba':'udon',set));
+  if(!hit)return;
+  _lunchSetReal(row,hit.m.name,true);
+}
+
 function makeLunchItemRow(type,item){
   const menus=type==='food'?FOOD_MENU:DRINK_MENU;
   const opts=menus.map(function(m){return '<option value="'+m.name+'" data-price="'+m.price+'" data-hasopts="'+(isOomoriMenu(m)?'1':'0')+'" data-hassize="'+(m.hasSize?'1':'0')+'" data-hasbrand="'+(m.hasBrand?'1':'0')+'"'+(item&&item.name===m.name?' selected':'')+'>'+m.name+' ¥'+m.price.toLocaleString()+'</option>';}).join('');
+  // 今のメニューにない品物（前のメニューで入れた伝票など）は、元の名前と値段のまま選択肢に残す
+  const inMenu=item&&menus.some(function(m){return m.name===item.name;});
+  const extraOpt=item&&item.name&&!inMenu
+    ?'<option value="'+escHtml(item.name)+'" data-price="'+(item.price||0)+'" data-hasopts="'+((type==='food'&&(OOMORI_NOODLE_RE.test(item.name)||(item.omakaseQty||0)>0))?'1':'0')+'" data-hassize="0" data-hasbrand="0" selected>'+escHtml(item.name)+'</option>':'';
   const qty=item?item.qty:1;
   const omakase=item?item.omakase:false;
   const nigiri=item?item.nigiri:false;
   const onigiriFillings=item&&item.onigiriFillings?item.onigiriFillings:['肉味噌','大葉'];
-  const selectedMenu=item?menus.find(function(m){return m.name===item.name;}):null;
+  const selectedMenu=item?(menus.find(function(m){return m.name===item.name;})||(item.name?{name:item.name,price:item.price,hasOptions:(item.omakaseQty||0)>0?true:undefined}:null)):null;
   const showOpts=type==='food'&&selectedMenu&&isOomoriMenu(selectedMenu);
   const showOnigiri=type==='food'&&selectedMenu&&selectedMenu.hasOnigiri;
   const showSize=type==='drink'&&selectedMenu&&selectedMenu.hasSize;
@@ -3191,7 +3333,11 @@ function makeLunchItemRow(type,item){
     +'</div>':'';
   return '<div style="margin-bottom:8px;" data-type="'+type+'">'
     +'<div style="display:flex;align-items:center;gap:6px;">'
-    +'<select class="em-select lm-item-select" style="flex:1;font-size:13px;" onchange="onFoodSelectChange(this)"><option value="">選択してください</option>'+opts+'</select>'
+    +(type==='food'
+      // 食事は味付けでまとめた選択欄を見せ、実際のメニュー（1品ずつ）は隠した選択欄で持つ
+      ?'<select class="em-select lm-pick" style="flex:1;min-width:0;font-size:13px;" onchange="onLunchPick(this)">'+lunchPickOptions(item?item.name:'')+'</select>'
+        +'<select class="lm-item-select" style="display:none;" onchange="onFoodSelectChange(this)"><option value="">選択してください</option>'+opts+extraOpt+'</select>'
+      :'<select class="em-select lm-item-select" style="flex:1;font-size:13px;" onchange="onFoodSelectChange(this)"><option value="">選択してください</option>'+opts+extraOpt+'</select>')
     +'<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">'
     +'<button type="button" onclick="lunchQtyChange(this,-1)" style="width:28px;height:28px;border-radius:50%;border:.5px solid var(--border2);background:none;font-size:16px;cursor:pointer;">－</button>'
     +'<span class="lm-qty" style="min-width:20px;text-align:center;font-size:14px;font-weight:600;">'+qty+'</span>'
@@ -3200,6 +3346,7 @@ function makeLunchItemRow(type,item){
     +'<button type="button" onclick="removeLunchItem(this)" style="width:28px;height:28px;border-radius:50%;border:.5px solid var(--red-l);background:none;color:var(--red);font-size:16px;cursor:pointer;">✕</button>'
     +'</div>'
     +'<div style="display:flex;align-items:center;gap:6px;margin-top:4px;"><label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--amber);cursor:pointer;"><input type="checkbox" class="lm-venue-added" '+venueChecked+' onchange="calcLunchTotal()" style="width:14px;height:14px;accent-color:var(--amber);"> 会場追加</label></div>'
+    +'<div class="lm-variant">'+(type==='food'&&item&&item.name?lunchVariantHtml(item.name):'')+'</div>'
     +'<div class="lm-onigiri">'+onigiriHtml+'</div>'
     +'<div class="lm-opts">'+optsHtml+'</div>'
     +'<div class="lm-size">'+sizeHtml+'</div>'
@@ -3911,7 +4058,7 @@ function buildLunchList(){
         const qtyPart=qtyMatch?qtyMatch[0]:'';
         const namePart=qtyPart?it.slice(0,it.length-qtyPart.length):it;
         return '<div class="lcard-item" style="display:flex;justify-content:space-between;align-items:center;">'
-          +'<span>'+namePart+'</span>'
+          +'<span>'+noodleColorize(namePart)+'</span>'
           +(qtyPart?'<span style="color:var(--green);font-size:13px;font-weight:700;">'+qtyPart.trim()+'</span>':'')
           +'</div>';
       }).join('')+'</div>':'')
@@ -4030,7 +4177,7 @@ function buildLunchList(){
 
   function renderSummaryItem(name,qty,price){
     summaryHtml+='<div style="padding:6px 8px;background:var(--surface2);border-radius:8px;display:flex;align-items:center;justify-content:space-between;">'
-      +'<span style="font-size:12px;font-weight:700;color:var(--text);">'+escHtml(name)+'</span>'
+      +'<span style="font-size:12px;font-weight:700;color:var(--text);">'+noodleColorize(escHtml(name))+'</span>'
       +'<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">'
       +'<span style="font-size:13px;font-weight:700;color:var(--text);">'+qty+'食</span>'
       +'<span style="font-size:11px;color:var(--t3);">¥'+price.toLocaleString()+'</span>'
@@ -4076,15 +4223,15 @@ function buildLunchList(){
     const sobaTotal={qty:0,price:0},udonTotal={qty:0,price:0};
     summaryKeys.forEach(function(k){
       const base=k.replace('（大盛）','');
-      if(base.indexOf('蕎麦')!==-1){sobaTotal.qty+=simpleSummary[k].qty;sobaTotal.price+=simpleSummary[k].price;}
+      if(base.indexOf('蕎麦')!==-1||base.indexOf('そば')!==-1){sobaTotal.qty+=simpleSummary[k].qty;sobaTotal.price+=simpleSummary[k].price;}
       else if(base.indexOf('うどん')!==-1){udonTotal.qty+=simpleSummary[k].qty;udonTotal.price+=simpleSummary[k].price;}
     });
     if(sobaTotal.qty>0||udonTotal.qty>0){
       summaryHtml+='<div style="margin-top:8px;padding:8px 10px;background:var(--blue-l);border-radius:8px;">'
-        +'<div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:4px;">蕎麦・うどん総計</div>'
+        +'<div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:4px;">そば・うどん総計</div>'
         +'<div style="display:flex;gap:12px;">';
-      if(sobaTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">蕎麦 '+sobaTotal.qty+'食</span>';
-      if(udonTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">うどん '+udonTotal.qty+'食</span>';
+      if(sobaTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">'+noodleColorize('そば')+' '+sobaTotal.qty+'食</span>';
+      if(udonTotal.qty>0)summaryHtml+='<span style="font-size:12px;font-weight:700;color:var(--text);">'+noodleColorize('うどん')+' '+udonTotal.qty+'食</span>';
       summaryHtml+='</div></div>';
     }
   } else {
@@ -4134,7 +4281,7 @@ function buildLunchList(){
         +'<span style="display:flex;align-items:center;gap:6px;"><span style="font-size:13px;font-weight:700;color:var(--text);">¥'+(l.charge||0).toLocaleString()+'</span>'
         +'<button type="button" onclick="printRoomLunchSlips(\''+escHtml(l.roomNo||'')+'\')" title="この部屋の明細を印刷" style="padding:2px 8px;border-radius:20px;border:.5px solid var(--blue);background:#fff;color:var(--blue);font-size:11px;cursor:pointer;">🖨</button></span>'
         +'</div>'
-        +'<div style="font-size:11px;color:var(--t2);">'+escHtml(menuStr)+'</div>'
+        +'<div style="font-size:11px;color:var(--t2);">'+noodleColorize(escHtml(menuStr))+'</div>'
         +'</div>';
     });
     roomSectionHtml+='</div></div>';
@@ -4231,7 +4378,7 @@ function openMenuManager(){
   function buildContent(){
     overlay.innerHTML='';
     const box=document.createElement('div');
-    box.style.cssText='background:var(--surface);border-radius:var(--rl);width:100%;max-width:440px;padding:20px;margin:auto;';
+    box.style.cssText='background:var(--surface);border-radius:var(--rl);width:100%;max-width:540px;padding:20px;margin:auto;';
     box.onclick=function(e){e.stopPropagation();};
 
     // タイトル
@@ -4268,7 +4415,159 @@ function openMenuManager(){
     listWrap.style.cssText='display:flex;flex-direction:column;gap:6px;margin-bottom:14px;max-height:50vh;overflow-y:auto;';
     box.appendChild(listWrap);
 
+    // ===== 食事メニュー：味付けごとに1枚の行でまとめて編集する =====
+    // 保存は今までどおり1品ずつ（FOOD_MENU）。画面の上だけでまとめて見せ、変更は各品に反映する
+    function renderFoodGroups(){
+      listWrap.innerHTML='';
+      const groups=buildLunchMenuGroups(FOOD_MENU);
+      // まとまりの中は うどん→そば、単品→おにぎりセット の順にそろえて1品ずつに戻す
+      function flatten(gs){
+        const ord={udon:0,soba:1,'':2};
+        FOOD_MENU=[];
+        gs.forEach(function(g){
+          g.items.slice().sort(function(a,b){return (ord[a.p.noodle]*2+(a.p.set?1:0))-(ord[b.p.noodle]*2+(b.p.set?1:0));})
+            .forEach(function(it){FOOD_MENU.push(it.m);});
+        });
+      }
+      const chip=function(on,label,col){
+        return 'display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700;cursor:pointer;user-select:none;'
+          +'border:1.5px solid '+(on?col:'var(--border2)')+';background:'+(on?col:'#fff')+';color:'+(on?'#fff':col)+';';
+      };
+      let dragFrom=null;
+      groups.forEach(function(g,gi){
+        const card=document.createElement('div');
+        card.draggable=true;
+        card.style.cssText='padding:8px 10px;background:var(--surface2);border-radius:var(--r);border:1px solid var(--border);';
+        // 1行目：並び替え・名前・削除
+        const top=document.createElement('div');
+        top.style.cssText='display:flex;align-items:center;gap:6px;';
+        top.innerHTML='<div style="font-size:16px;color:var(--t3);width:16px;text-align:center;cursor:grab;user-select:none;">≡</div>';
+        const mv=document.createElement('div');mv.style.cssText='display:flex;flex-direction:column;gap:1px;';
+        [['▲',-1],['▼',1]].forEach(function(d){
+          const b=document.createElement('button');b.type='button';b.textContent=d[0];
+          const off=(d[1]<0&&gi===0)||(d[1]>0&&gi===groups.length-1);
+          b.disabled=off;
+          b.style.cssText='width:18px;height:14px;border:none;background:none;font-size:9px;line-height:1;padding:0;color:'+(off?'var(--border2)':'var(--t2)')+';cursor:'+(off?'default':'pointer')+';';
+          b.addEventListener('click',function(){const j=gi+d[1];const t=groups[gi];groups[gi]=groups[j];groups[j]=t;flatten(groups);renderList();});
+          mv.appendChild(b);
+        });
+        top.appendChild(mv);
+        const nameIn=document.createElement('input');
+        nameIn.type='text';nameIn.value=g.isGroup?g.base:g.items[0].m.name;
+        nameIn.style.cssText='flex:1;min-width:0;border:.5px solid var(--border2);border-radius:6px;padding:6px 8px;font-size:13px;font-weight:700;background:var(--bg);color:var(--text);';
+        nameIn.addEventListener('change',function(){
+          const v=this.value.trim();if(!v){this.value=g.isGroup?g.base:g.items[0].m.name;return;}
+          if(g.isGroup)g.items.forEach(function(it){it.m.name=lunchMenuName(v,it.p.noodle,it.p.set,it.p.sobaWord);});
+          else g.items[0].m.name=v;
+          renderList();
+        });
+        top.appendChild(nameIn);
+        const del=document.createElement('button');del.type='button';del.textContent='✕';
+        del.style.cssText='width:26px;height:26px;border-radius:50%;border:none;background:var(--red-l);color:var(--red);font-size:12px;cursor:pointer;flex-shrink:0;';
+        del.addEventListener('click',function(){
+          if(!confirm('「'+(g.isGroup?g.base:g.items[0].m.name)+'」'+(g.isGroup?'（'+g.items.length+'品）':'')+'を削除しますか？'))return;
+          groups.splice(gi,1);flatten(groups);renderList();
+        });
+        top.appendChild(del);
+        card.appendChild(top);
+
+        // 2行目：うどん・そば・おにぎりセット・大盛りのチェック
+        const opts=document.createElement('div');
+        opts.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-left:40px;';
+        const addChip=function(on,label,col,onToggle){
+          const c=document.createElement('label');c.style.cssText=chip(on,label,col);
+          c.innerHTML=(on?'✓ ':'')+label;
+          c.addEventListener('click',function(e){e.preventDefault();onToggle(!on);});
+          opts.appendChild(c);
+        };
+        const oomoriOn=g.items.every(function(it){return isOomoriMenu(it.m);});
+        const singlePrice=(g.items.find(function(it){return !it.p.set;})||{m:{price:0}}).m.price||0;
+        if(g.noodles.length){
+          ['udon','soba'].forEach(function(n){
+            const on=g.noodles.indexOf(n)!==-1;
+            addChip(on,n==='udon'?'うどん':g.sobaWord,n==='udon'?'#1d4ed8':'#92400e',function(want){
+              if(!want){
+                if(g.noodles.length<2){showToast('うどん・そばのどちらかは残してください');return;}
+                if(!confirm((n==='udon'?'うどん':g.sobaWord)+'の'+g.items.filter(function(it){return it.p.noodle===n;}).length+'品を削除しますか？'))return;
+                g.items=g.items.filter(function(it){return it.p.noodle!==n;});
+              } else {
+                const other=n==='udon'?'soba':'udon';
+                [false,true].forEach(function(set){
+                  const src=g.find(other,set);if(!src)return;
+                  g.items.push({m:{name:lunchMenuName(g.base,n,set,g.sobaWord),price:src.m.price,hasOptions:src.m.hasOptions},p:{noodle:n,set:set}});
+                });
+              }
+              flatten(groups);renderList();
+            });
+          });
+        }
+        addChip(g.hasSet,'🍙 おにぎりセット','var(--green)',function(want){
+          if(!want){
+            if(!g.hasSingle){showToast('単品がないので、おにぎりセットは外せません');return;}
+            if(!confirm('おにぎりセットの'+g.items.filter(function(it){return it.p.set;}).length+'品を削除しますか？'))return;
+            g.items=g.items.filter(function(it){return !it.p.set;});
+          } else {
+            const ns=g.noodles.length?g.noodles:[''];
+            ns.forEach(function(n){
+              const src=g.find(n,false);
+              g.items.push({m:{name:lunchMenuName(g.base,n,true,g.sobaWord),price:(src?src.m.price:singlePrice)+300,hasOptions:src?src.m.hasOptions:undefined},p:{noodle:n,set:true}});
+            });
+          }
+          flatten(groups);renderList();
+        });
+        addChip(oomoriOn,'大盛り +¥200','#c2410c',function(want){
+          g.items.forEach(function(it){it.m.hasOptions=want;});
+          renderList();
+        });
+        card.appendChild(opts);
+
+        // 3行目：値段（単品・おにぎりセット）
+        const prices=document.createElement('div');
+        prices.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:6px;padding-left:40px;font-size:12px;color:var(--t2);';
+        const addPrice=function(label,isSet){
+          const list=g.items.filter(function(it){return it.p.set===isSet;});
+          if(!list.length)return;
+          const w=document.createElement('label');w.style.cssText='display:flex;align-items:center;gap:4px;';
+          w.innerHTML='<span>'+label+'</span>';
+          const inp=document.createElement('input');inp.type='number';inp.value=list[0].m.price;
+          inp.style.cssText='width:72px;border:.5px solid var(--border2);border-radius:6px;padding:5px 7px;font-size:13px;background:var(--bg);color:var(--text);';
+          inp.addEventListener('change',function(){const v=parseInt(this.value)||0;list.forEach(function(it){it.m.price=v;});});
+          w.appendChild(inp);w.appendChild(document.createTextNode('円'));
+          prices.appendChild(w);
+          const diff=list.some(function(it){return it.m.price!==list[0].m.price;});
+          if(diff){const n=document.createElement('span');n.style.cssText='font-size:10px;color:var(--amber);';n.textContent='（うどん・そばで値段が違います。変えると同じ値段になります）';prices.appendChild(n);}
+        };
+        addPrice(g.isGroup&&g.hasSet?'単品':'値段',false);
+        addPrice(g.hasSingle?'🍙 セット':'値段',true);
+        card.appendChild(prices);
+        // 登録されている品（確認用）
+        if(g.isGroup){
+          const names=document.createElement('div');
+          names.style.cssText='margin-top:5px;padding-left:40px;font-size:10px;color:var(--t3);line-height:1.5;';
+          names.innerHTML=g.items.map(function(it){return noodleColorize(escHtml(it.m.name));}).join('　／　');
+          card.appendChild(names);
+        }
+        // ドラッグ＆ドロップ（PC向け）
+        card.addEventListener('dragstart',function(e){
+          if(e.target.closest&&e.target.closest('input,button,label')&&e.target!==card){e.preventDefault();return;}
+          dragFrom=gi;card.style.opacity='.4';e.dataTransfer.effectAllowed='move';
+        });
+        card.addEventListener('dragend',function(){card.style.opacity='1';});
+        card.addEventListener('dragover',function(e){e.preventDefault();card.style.borderTop='2px solid var(--green)';});
+        card.addEventListener('dragleave',function(){card.style.borderTop='';});
+        card.addEventListener('drop',function(e){
+          e.preventDefault();card.style.borderTop='';
+          if(dragFrom===null||dragFrom===gi)return;
+          const moved=groups.splice(dragFrom,1)[0];groups.splice(gi,0,moved);dragFrom=null;
+          flatten(groups);renderList();
+        });
+        listWrap.appendChild(card);
+      });
+    }
+
     function renderList(){
+      if(typeof updateAddForm==='function')updateAddForm();
+      if(activeTab==='food'){renderFoodGroups();return;}
       listWrap.innerHTML='';
       const menu=activeTab==='food'?FOOD_MENU:DRINK_MENU;
       let dragFromIdx=null;
@@ -4396,13 +4695,26 @@ function openMenuManager(){
       const name=newName.value.trim();
       const price=parseInt(newPrice.value)||0;
       if(!name){showToast('メニュー名を入力してください');return;}
-      const menu=activeTab==='food'?FOOD_MENU:DRINK_MENU;
-      const item={name:name,price:price};
-      if(activeTab==='food'&&hasOpts.checked)item.hasOptions=true; // 未チェックでも麺類は自動で大盛り対応
-      menu.push(item);
-      newName.value='';newPrice.value='';hasOpts.checked=false;
+      if(activeTab==='food'){
+        // 味付けの名前＋うどん／そば＋（おにぎりセット）の組み合わせをまとめて登録
+        const noodles=[];if(fUdon.checked)noodles.push('udon');if(fSoba.checked)noodles.push('soba');
+        if(!noodles.length)noodles.push('');
+        const sets=[false];if(fSet.checked)sets.push(true);
+        const setPrice=parseInt(fSetPrice.value)||(price+300);
+        let n=0;
+        noodles.forEach(function(nd){sets.forEach(function(st){
+          const item={name:lunchMenuName(name,nd,st,'そば'),price:st?setPrice:price};
+          if(hasOpts.checked)item.hasOptions=true; // 未チェックでも麺類は自動で大盛り対応
+          FOOD_MENU.push(item);n++;
+        });});
+        newName.value='';newPrice.value='';fSetPrice.value='';hasOpts.checked=false;fUdon.checked=false;fSoba.checked=false;fSet.checked=false;
+        renderList();
+        showToast(name+' を追加しました（'+n+'品）');
+        return;
+      }
+      DRINK_MENU.push({name:name,price:price});
+      newName.value='';newPrice.value='';
       renderList();
-      saveMenuData();
       showToast(name+' を追加しました');
     });
     // 大盛り対応チェックボックス（食事メニューのみ）
@@ -4414,13 +4726,39 @@ function openMenuManager(){
     hasOptsLbl.htmlFor='mm-hasopts';
     hasOptsLbl.style.cursor='pointer';
     hasOptsLbl.textContent='大盛り対応（+¥200で選択可能にする）';
-    // 食事タブの時のみ表示
-    hasOptsWrap.style.display=activeTab==='food'?'flex':'none';
     hasOptsWrap.appendChild(hasOpts);hasOptsWrap.appendChild(hasOptsLbl);
+    // 食事：うどん・そば・おにぎりセットもまとめて登録できる
+    const foodAdd=document.createElement('div');
+    foodAdd.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px;font-size:12px;color:var(--t2);';
+    const mkChk=function(label,col){
+      const l=document.createElement('label');l.style.cssText='display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:700;color:'+col+';';
+      const c=document.createElement('input');c.type='checkbox';c.style.cssText='width:16px;height:16px;cursor:pointer;accent-color:'+col+';';
+      l.appendChild(c);l.appendChild(document.createTextNode(label));foodAdd.appendChild(l);return c;
+    };
+    const fUdon=mkChk('うどん','#1d4ed8');
+    const fSoba=mkChk('そば','#92400e');
+    const fSet=mkChk('🍙 おにぎりセット','var(--green)');
+    const fSetPrice=document.createElement('input');fSetPrice.type='number';fSetPrice.placeholder='セットの値段';
+    fSetPrice.style.cssText='width:96px;border:.5px solid var(--border2);border-radius:6px;padding:5px 7px;font-size:12px;background:var(--bg);color:var(--text);';
+    foodAdd.appendChild(fSetPrice);
+    const foodHint=document.createElement('div');
+    foodHint.style.cssText='width:100%;font-size:10px;color:var(--t3);';
+    foodHint.textContent='例：「きのこたっぷり玉子湯」1000円＋うどん・そば・おにぎりセット1300円 → 4品をまとめて登録（セットの値段が空なら＋300円）';
+    foodAdd.appendChild(foodHint);
+    // 食事タブのときだけ表示
+    var updateAddForm=function(){
+      const f=activeTab==='food';
+      hasOptsWrap.style.display=f?'flex':'none';
+      foodAdd.style.display=f?'flex':'none';
+      newName.placeholder=f?'メニュー名（味付けの名前）':'メニュー名';
+      newPrice.placeholder=f?'単品の値段':'価格';
+    };
     addRow.appendChild(newName);addRow.appendChild(newPrice);addRow.appendChild(yen2);addRow.appendChild(addBtn);
     addWrap.appendChild(addRow);
     addWrap.appendChild(hasOptsWrap);
+    addWrap.appendChild(foodAdd);
     box.appendChild(addWrap);
+    updateAddForm();
 
     // 保存ボタン
     const saveBtn=document.createElement('button');
