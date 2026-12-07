@@ -6357,9 +6357,9 @@ function updateEditMode(){
   // 今日のデータクリアはadminとfrontがOK
   const clearWrap=document.getElementById('clear-today-wrap');
   if(clearWrap)clearWrap.style.display=(isAdmin||isFront)?'':'none';
-  // メニュー管理はadmin・ryoinのみ
+  // 料飲のメニュー管理はadmin・ryoin（リーダー含む）・frontのみ
   document.querySelectorAll('[onclick*="openMenuMgmtModal"]').forEach(function(b){
-    const ok=isAdmin||isRyoin;
+    const ok=isAdmin||isRyoin||isFront;
     b.style.opacity=ok?'':'0.35';
     b.style.cursor=ok?'':'not-allowed';
   });
@@ -7073,8 +7073,8 @@ let mmCurrentTab='betchu';
 
 function openMenuMgmtModal(){
   const role=window._userRole||'viewer';
-  if(role!=='admin'&&role!=='ryoin'){
-    showToast('メニュー編集は料飲責任者のみ操作できます');return;
+  if(role!=='admin'&&role!=='ryoin'&&role!=='ryoin_lead'&&role!=='front'){
+    showToast('メニュー編集は管理者・料飲・フロントのみ操作できます');return;
   }
   document.getElementById('menu-mgmt-overlay').style.display='block';
   switchMenuMgmtTab('betchu');
