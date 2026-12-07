@@ -80,6 +80,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
 .rcard-num{font-size:15px;font-weight:700;margin-bottom:4px;}.rcard-meta{font-size:12px;color:var(--text);font-weight:500;margin-bottom:2px;}
 .rcard-betchu{font-size:11px;margin-top:4px;padding:3px 7px;background:var(--amber-l);color:#7c2d12;border-radius:6px;line-height:1.45;}
 .rcard-betchu .alg{color:var(--red);font-weight:700;}
+.lcard-setqty{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px;background:var(--green-l);color:var(--green);white-space:nowrap;}
 .nd-udon{color:#1d4ed8;font-weight:800;}
 .nd-soba{color:#92400e;font-weight:800;}
 .rcard-note{font-size:11px;color:var(--red);font-weight:600;margin-top:4px;padding:3px 7px;background:var(--red-l);border-radius:6px;display:inline-block;}
@@ -4087,17 +4088,20 @@ function buildLunchList(){
     const allItems=[];
     const venueItems=[];
     let venueCharge=0;
-    (lu.foodItems||[]).forEach(function(f){
+    // 表示は、同じ品の単品とおにぎりセットが並んでいたら1行にまとめて「🍙 うち◯個セット」と出す
+    _mergeLunchSetPairs(lu.foodItems||[]).forEach(function(f){
       let baseName=(f.name==='おにぎりセット（大葉味噌・肉生姜）'||f.name==='おにぎりセット（肉味噌・大葉・梅）')?'おにぎりセット':f.name;
-      let name=escHtml(baseName)+(f.qty>1?' x'+f.qty:'');
+      const q=f.qty||1;
+      let name=escHtml(baseName);
       if(f.onigiriFillings&&f.onigiriFillings.length){
         name+=' <span style="font-size:9px;color:var(--t2);">('+f.onigiriFillings.join('・')+')</span>';
       }
-      const opts=[];
-      if(f.omakaseQty>0)opts.push('大盛');
-      else if(f.omakase)opts.push('大盛');
-      if(opts.length)name+=' <span style="font-size:10px;font-weight:700;color:var(--green);">（'+opts.join('・')+'）</span>';
-      allItems.push(name);
+      if(f._setQty)name+=' <span class="lcard-setqty">🍙 うち'+f._setQty+'個セット</span>';
+      const oq=f.omakaseQty>0?f.omakaseQty:(f.omakase?q:0);
+      if(oq>0)name+=' <span style="font-size:10px;font-weight:700;color:var(--green);">（大盛'+(q>1&&oq<q?' '+oq+'個':'')+'）</span>';
+      allItems.push({n:name,q:q});
+    });
+    (lu.foodItems||[]).forEach(function(f){
       if(f.venueAdded){
         let p=f.price*(f.qty||1);
         if(f.omakase)p+=200*(f.qty||1);
@@ -4107,7 +4111,7 @@ function buildLunchList(){
       }
     });
     (lu.drinkItems||[]).forEach(function(d){
-      allItems.push(escHtml(d.name)+(d.qty>1?' x'+d.qty:''));
+      allItems.push({n:escHtml(d.name),q:d.qty||1});
       if(d.venueAdded){
         const p=d.price*(d.qty||1);
         venueItems.push({name:escHtml(d.name),qty:d.qty||1,price:p});
@@ -4150,12 +4154,9 @@ function buildLunchList(){
       +'<button onclick="openLunchModal('+i+')" style="font-size:11px;color:var(--green);border:.5px solid var(--border2);background:none;padding:3px 8px;border-radius:20px;cursor:pointer;flex-shrink:0;">編集</button>'
       +'</div>'
       +(allItems.length?'<div class="lcard-items">'+allItems.map(function(it){
-        const qtyMatch=it.match(/\sx(\d+)$/);
-        const qtyPart=qtyMatch?qtyMatch[0]:'';
-        const namePart=qtyPart?it.slice(0,it.length-qtyPart.length):it;
-        return '<div class="lcard-item" style="display:flex;justify-content:space-between;align-items:center;">'
-          +'<span>'+noodleColorize(namePart)+'</span>'
-          +(qtyPart?'<span style="color:var(--green);font-size:13px;font-weight:700;">'+qtyPart.trim()+'</span>':'')
+        return '<div class="lcard-item" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">'
+          +'<span>'+noodleColorize(it.n)+'</span>'
+          +(it.q>1?'<span style="color:var(--green);font-size:13px;font-weight:700;flex-shrink:0;">x'+it.q+'</span>':'')
           +'</div>';
       }).join('')+'</div>':'')
       +(venueItems.length?'<div style="margin-top:6px;padding:6px 8px;background:var(--amber-l);border-radius:8px;">'
