@@ -697,9 +697,19 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
         <div style="font-size:12px;color:var(--t2);margin-bottom:6px;font-weight:600;">タイトル</div>
         <input id="ice-tally-title" oninput="saveIceTally()" style="width:100%;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:15px;font-family:inherit;background:var(--surface);color:var(--t1);margin-bottom:12px;">
         <div style="font-size:12px;color:var(--t2);margin-bottom:8px;line-height:1.6;">
-          書き方：「250円」の行で価格の区切り、その下に「メーカー名：商品／商品／商品」と1行ずつ書きます。メーカー名なしで商品名だけの行もOK。編集内容はこの端末に自動で保存されます。
+          値段ごとに、メーカーと商品を入れます。商品1つが表の1行になります（右に正の字を書く欄と合計の欄）。下の「印刷のイメージ」で出来上がりを確かめられます。入れた内容はこの端末に自動で保存されます。
         </div>
-        <textarea id="ice-tally-text" oninput="saveIceTally()" style="width:100%;min-height:260px;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:14px;line-height:1.7;font-family:inherit;background:var(--surface);color:var(--t1);"></textarea>
+        <div id="ice-editor"></div>
+        <button onclick="iceEdAddGroup()" style="width:100%;padding:10px;border-radius:10px;border:1.5px dashed var(--border2);background:none;font-size:14px;font-weight:700;color:var(--t2);cursor:pointer;font-family:inherit;margin-top:4px;">＋ 値段を追加</button>
+        <div style="font-size:12px;color:var(--t2);margin:14px 0 6px;font-weight:600;">印刷のイメージ（A4 横）</div>
+        <div id="ice-preview-wrap" style="border:.5px solid var(--border2);border-radius:8px;overflow:hidden;background:#fff;">
+          <iframe id="ice-preview" title="印刷のイメージ" style="display:block;width:100%;border:none;pointer-events:none;"></iframe>
+        </div>
+        <details style="margin-top:12px;">
+          <summary style="font-size:12px;color:var(--t2);cursor:pointer;">文字でまとめて入力する（慣れた人向け）</summary>
+          <div style="font-size:12px;color:var(--t2);margin:6px 0;line-height:1.6;">「250円」の行で値段の区切り、その下に「メーカー名：商品／商品」と1行ずつ。メーカー名なしで商品だけの行もOK。</div>
+          <textarea id="ice-tally-text" oninput="saveIceTally()" onchange="iceEdFromText()" style="width:100%;min-height:200px;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:14px;line-height:1.7;font-family:inherit;background:var(--surface);color:var(--t1);"></textarea>
+        </details>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
           <button onclick="printIceTally('L')" style="flex:1;min-width:140px;padding:12px;border-radius:10px;border:none;background:#2d5a3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">🖨 A4 横で印刷</button>
           <button onclick="printIceTally('P')" style="flex:1;min-width:140px;padding:12px;border-radius:10px;border:none;background:#2c4f7a;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">🖨 A4 縦で印刷</button>
@@ -9778,6 +9788,7 @@ function switchPopTab(t){
   document.getElementById('pop-sec-ice').style.display=t==='ice'?'':'none';
   document.getElementById('pop-sec-car').style.display=t==='car'?'':'none';
   ['ice','car'].forEach(function(k){document.getElementById('pop-tab-'+k).classList.toggle('on',k===t);});
+  if(t==='ice')_icePreviewSoon();
 }
 function openIceTally(tab){
   switchPopTab(tab);
@@ -9786,9 +9797,11 @@ function openIceTally(tab){
   document.getElementById('ice-tally-title').value=_iceTallyTitle();
   document.getElementById('ice-tally-text').value=_iceTallyText();
   document.getElementById('ice-tally-modal').style.display='block';
+  iceEdFromText();
 }
 function closeIceTally(){document.getElementById('ice-tally-modal').style.display='none';}
 function saveIceTally(){
+  _icePreviewSoon();
   try{
     localStorage.setItem('ice_tally_text',document.getElementById('ice-tally-text').value);
     localStorage.setItem('ice_tally_title',document.getElementById('ice-tally-title').value);
@@ -9799,6 +9812,7 @@ function resetIceTally(){
   try{localStorage.removeItem('ice_tally_text');localStorage.removeItem('ice_tally_title');}catch(e){}
   document.getElementById('ice-tally-text').value=ICE_TALLY_DEFAULT;
   document.getElementById('ice-tally-title').value=ICE_TALLY_TITLE_DEFAULT;
+  iceEdFromText();
 }
 function _iceTallyParse(text){
   var groups=[],cur=null;
@@ -9814,11 +9828,109 @@ function _iceTallyParse(text){
   });
   return groups;
 }
-function printIceTally(ori){
-  var P=(ori==="P");
+// 入力画面（値段 → メーカー → 商品）。保存は今までどおりの文字（ice_tally_text）
+var _iceModel=[];
+function iceEdFromText(){
+  _iceModel=_iceTallyParse(document.getElementById('ice-tally-text').value).map(function(g){
+    return {price:String(g.price||'').replace(/[^0-9０-９,，]/g,''),rows:g.rows.map(function(r){return {maker:r.maker,items:r.items.slice()};})};
+  });
+  if(!_iceModel.length)_iceModel=[{price:'',rows:[{maker:'',items:['']}]}];
+  renderIceEditor();_icePreview();
+}
+function _iceToText(){
+  var out=[];
+  _iceModel.forEach(function(g){
+    var pr=String(g.price||'').trim();
+    if(pr)out.push(pr+'円');
+    g.rows.forEach(function(r){
+      var it=r.items.map(function(x){return String(x).replace(/[\/／、,，]/g,' ').trim();}).filter(Boolean);
+      if(!it.length)return;
+      var mk=String(r.maker||'').replace(/[:：]/g,' ').trim();
+      out.push((mk?mk+'：':'')+it.join('／'));
+    });
+    out.push('');
+  });
+  return out.join('\n').trim();
+}
+function _iceEdChanged(redraw){
+  document.getElementById('ice-tally-text').value=_iceToText();
   saveIceTally();
+  if(redraw)renderIceEditor();
+}
+function renderIceEditor(){
+  var box=document.getElementById('ice-editor');if(!box)return;
+  var inp='box-sizing:border-box;padding:8px;border:.5px solid var(--border2);border-radius:8px;font-size:15px;font-family:inherit;background:var(--surface);color:var(--text);';
+  var xb='flex:none;width:34px;height:34px;border-radius:8px;border:.5px solid var(--border2);background:none;color:var(--t3);font-size:15px;cursor:pointer;';
+  var add='padding:7px 10px;border-radius:8px;border:1px dashed var(--border2);background:none;font-size:13px;font-weight:600;color:var(--t2);cursor:pointer;font-family:inherit;';
+  var h='';
+  _iceModel.forEach(function(g,gi){
+    h+='<div style="border:1.5px solid var(--border2);border-radius:12px;margin-bottom:10px;overflow:hidden;">'
+      +'<div style="display:flex;align-items:center;gap:6px;background:#222;color:#fff;padding:8px 10px;">'
+      +'<span style="font-size:13px;font-weight:700;">値段</span>'
+      +'<input value="'+escHtml(g.price)+'" inputmode="numeric" placeholder="250" oninput="iceEdSet('+gi+',-1,-1,this.value)" style="'+inp+'width:90px;padding:6px 8px;">'
+      +'<span style="font-size:14px;font-weight:700;">円</span>'
+      +'<button onclick="iceEdDelGroup('+gi+')" style="margin-left:auto;padding:6px 10px;border-radius:8px;border:.5px solid #888;background:none;color:#ddd;font-size:12px;cursor:pointer;font-family:inherit;">この値段を消す</button>'
+      +'</div><div style="padding:10px;">';
+    g.rows.forEach(function(r,ri){
+      h+='<div style="border:.5px solid var(--border);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg,transparent);">'
+        +'<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">'
+        +'<span style="flex:none;font-size:12px;color:var(--t2);font-weight:600;width:56px;">メーカー</span>'
+        +'<input value="'+escHtml(r.maker)+'" placeholder="（なくてもOK）" oninput="iceEdSet('+gi+','+ri+',-1,this.value)" style="'+inp+'flex:1;min-width:0;font-weight:700;">'
+        +'<button onclick="iceEdDelRow('+gi+','+ri+')" title="このメーカーを消す" style="'+xb+'">✕</button></div>';
+      r.items.forEach(function(it,ii){
+        h+='<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px;">'
+          +'<span style="flex:none;font-size:12px;color:var(--t3);width:56px;text-align:right;">商品'+(ii+1)+'</span>'
+          +'<input value="'+escHtml(it)+'" placeholder="商品の名前" oninput="iceEdSet('+gi+','+ri+','+ii+',this.value)" style="'+inp+'flex:1;min-width:0;">'
+          +'<button onclick="iceEdDelItem('+gi+','+ri+','+ii+')" title="この商品を消す" style="'+xb+'">✕</button></div>';
+      });
+      h+='<div style="padding-left:62px;"><button onclick="iceEdAddItem('+gi+','+ri+')" style="'+add+'">＋ 商品</button></div></div>';
+    });
+    h+='<button onclick="iceEdAddRow('+gi+')" style="'+add+'width:100%;">＋ メーカーを追加</button></div></div>';
+  });
+  box.innerHTML=h;
+}
+function iceEdSet(gi,ri,ii,v){
+  var g=_iceModel[gi];if(!g)return;
+  if(ri<0)g.price=v;else if(ii<0)g.rows[ri].maker=v;else g.rows[ri].items[ii]=v;
+  _iceEdChanged(false);
+}
+function _iceFocusLast(sel){setTimeout(function(){var a=document.querySelectorAll(sel);if(a.length)a[a.length-1].focus();},0);}
+function iceEdAddGroup(){_iceModel.push({price:'',rows:[{maker:'',items:['']}]});_iceEdChanged(true);_iceFocusLast('#ice-editor input[inputmode=numeric]');}
+function iceEdDelGroup(gi){
+  var g=_iceModel[gi];var n=0;g.rows.forEach(function(r){n+=r.items.filter(function(x){return String(x).trim();}).length;});
+  if(n&&!confirm((g.price?g.price+'円':'この値段')+'の商品（'+n+'品）をまとめて消しますか？'))return;
+  _iceModel.splice(gi,1);_iceEdChanged(true);
+}
+function iceEdAddRow(gi){_iceModel[gi].rows.push({maker:'',items:['']});_iceEdChanged(true);}
+function iceEdDelRow(gi,ri){
+  var r=_iceModel[gi].rows[ri];var n=r.items.filter(function(x){return String(x).trim();}).length;
+  if(n>1&&!confirm((r.maker||'このメーカー')+'の商品（'+n+'品）をまとめて消しますか？'))return;
+  _iceModel[gi].rows.splice(ri,1);_iceEdChanged(true);
+}
+function iceEdAddItem(gi,ri){_iceModel[gi].rows[ri].items.push('');_iceEdChanged(true);_iceFocusLast('#ice-editor input[placeholder="商品の名前"]');}
+function iceEdDelItem(gi,ri,ii){
+  var r=_iceModel[gi].rows[ri];r.items.splice(ii,1);
+  if(!r.items.length&&!String(r.maker).trim())_iceModel[gi].rows.splice(ri,1);
+  _iceEdChanged(true);
+}
+// 印刷のイメージ（A4横で組んだものを縮小して表示）
+var _icePvT=null;
+function _icePreviewSoon(){clearTimeout(_icePvT);_icePvT=setTimeout(_icePreview,250);}
+function _icePreview(){
+  var fr=document.getElementById('ice-preview');if(!fr||!fr.offsetWidth)return;
   var groups=_iceTallyParse(document.getElementById('ice-tally-text').value);
-  if(!groups.length){showToast('商品が入力されていません');return;}
+  var W=1120,H=Math.round(W*194/281); // A4横（余白8mm）の比率
+  var z=fr.offsetWidth/W;
+  fr.style.height=Math.round(H*z)+'px';
+  var inner=groups.length?_iceTallyBuild(groups,false):{h:'<div style="padding:40px;font-size:28px;color:#999;text-align:center;">商品を入れるとここに表が出ます</div>',css:''};
+  // 印刷と同じく、高さが用紙を超えるときは1枚に収まるよう縮める
+  fr.onload=function(){
+    try{var d=fr.contentDocument,pg=d.getElementById('pg');var ch=pg.scrollHeight;
+      if(ch>H){var k=H/ch;pg.style.zoom=k;pg.style.marginLeft=Math.round((W-W*k)/2/k)+'px';}}catch(e){}
+  };
+  fr.srcdoc='<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff;color:#000;font-family:sans-serif;overflow:hidden;}body{zoom:'+z+';}#pg{width:'+W+'px;padding:0;}'+inner.css+'</style></head><body><div id="pg">'+inner.h+'</div></body></html>';
+}
+function _iceTallyBuild(groups,P){
   // 1枚に収まるよう、商品数に合わせて行の高さを決める（設計上の高さ：横 約770px／縦 約1100px、見出し・価格帯の帯・余裕を引く）
   var nRows=0;groups.forEach(function(g){g.rows.forEach(function(r){nRows+=r.items.length;});});
   var availH=(P?1100:770)*0.95-52-groups.length*42;
@@ -9849,6 +9961,14 @@ function printIceTally(ori){
     +'.it-mk{font-size:16px;font-weight:700;}.it-nm{font-size:18px;font-weight:700;}'
     +'.it-tt{font-size:12px;vertical-align:top!important;padding-top:4px!important;}'
     +'.it-tb{page-break-inside:avoid;}@media print{#pg{overflow:hidden!important;}}';
+  return {h:h,css:css};
+}
+function printIceTally(ori){
+  var P=(ori==="P");
+  saveIceTally();
+  var groups=_iceTallyParse(document.getElementById('ice-tally-text').value);
+  if(!groups.length){showToast('商品が入力されていません');return;}
+  var b=_iceTallyBuild(groups,P),h=b.h,css=b.css;
   openFitPrint({title:document.getElementById('ice-tally-title').value||'印刷',bodyHtml:h,css:css,sizes:P?['A4P','A3P']:['A4L','A3L'],def:P?'A4P':'A4L',designWidth:P?760:1120,key:P?'icetally_p':'icetally_l'});
 }
 
