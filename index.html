@@ -670,17 +670,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
             <div style="font-size:28px;">🍦</div>
             <div>
               <div style="font-size:14px;font-weight:700;margin-bottom:2px;">POP・カウント表作成</div>
-              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）を印刷</div>
-            </div>
-            <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
-          </div>
-        </div>
-        <div class="card" style="cursor:pointer;margin-top:10px;" onclick="openIceTally('car')">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div style="font-size:28px;">🚗</div>
-            <div>
-              <div style="font-size:14px;font-weight:700;margin-bottom:2px;">お車のお客様の表</div>
-              <div style="font-size:12px;color:var(--t2);">送迎バスのあとに来た車を書く表（B5）を印刷</div>
+              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）・お車のお客様の表（B5）を印刷</div>
             </div>
             <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
           </div>
@@ -9782,7 +9772,7 @@ function _iceTallyTitle(){
   var t=null;try{t=localStorage.getItem('ice_tally_title');}catch(e){}
   return t==null?ICE_TALLY_TITLE_DEFAULT:t;
 }
-// タブ：'ice'＝カウント表／'car'＝お車のお客様の表（便利ツールのカードごとに開くタブが決まる）
+// タブ：'ice'＝カウント表／'car'＝お車のお客様の表（開いたときはカウント表）
 function switchPopTab(t){
   if(t!=='car')t='ice';
   document.getElementById('pop-sec-ice').style.display=t==='ice'?'':'none';
