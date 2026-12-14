@@ -9838,10 +9838,10 @@ function printIceTally(ori){
 
 // ===== お車のお客様の表（送迎バス①・②のあとに来た車を順に書く。B5 1枚に左右2つ） =====
 // 送迎バスの到着でフロントが忙しく、インカムが聞き取れないときのため、紙に書いて渡す
-var CAR_SLIP_DEF={title:'お車でお越しのお客様',c2:'お部屋',c3:'車のナンバー',lines:20};
+var CAR_SLIP_DEF={title:'お車でお越しのお客様',c2:'お部屋',c3:'ナンバー',lines:20};
 function _carSlipGet(k){
   var v=null;try{v=localStorage.getItem('car_slip_'+k);}catch(e){}
-  if(k==='c3'&&v==='メモ')v=null; // 以前の初期値「メモ」は車のナンバーに置き換える
+  if(k==='c3'&&(v==='メモ'||v==='車のナンバー'))v=null; // 以前の初期値は「ナンバー」に置き換える（欄が細いので短い名前）
   return v==null?CAR_SLIP_DEF[k]:v;
 }
 function _carSlipTitle(){return _carSlipGet('title');}
@@ -9869,7 +9869,7 @@ function printCarSlip(){
   var DW=600,DH=866,HEAD=60,TH=44;
   var rowH=Math.floor((DH-HEAD-TH-6)/n);
   var tbl=function(){
-    var h='<table class="ct-tb"><colgroup><col style="width:17%"><col style="width:13%"><col style="width:11%"><col style="width:20%"><col></colgroup>'
+    var h='<table class="ct-tb"><colgroup><col style="width:20%"><col style="width:14%"><col style="width:12%"><col style="width:27%"><col></colgroup>'
       +'<tr><th>日付</th><th>バス<br><small>台目</small></th><th>順</th><th>'+escHtml(c2)+'</th><th>'+escHtml(c3)+'</th></tr>';
     for(var r=0;r<n;r++)h+='<tr><td class="ct-dt">／</td><td></td><td></td><td></td><td></td></tr>';
     return h+'</table>';
