@@ -702,7 +702,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
         <div style="border-top:.5px solid var(--border);margin-top:18px;padding-top:16px;">
           <div style="font-size:15px;font-weight:700;margin-bottom:4px;">🚗 お車のお客様の表（送迎バスのあと）</div>
           <div style="font-size:12px;color:var(--t2);margin-bottom:10px;line-height:1.6;">
-            送迎バスのあとに来た車を書く表です。バスの台目・順番・お部屋を書き込み、終わった行は線で消して次の日も使えます（日付は入れていません）。B5 1枚に表を2つ並べて印刷します。
+            送迎バスのあとに来た車を書く表です。日付・バスの台目・順番・お部屋を行ごとに書き込み、終わった行は線で消して次の日も続けて使えます。B5 1枚に表を2つ並べて印刷します。
           </div>
           <div style="font-size:12px;color:var(--t2);margin-bottom:6px;font-weight:600;">見出し</div>
           <input id="car-slip-title" oninput="saveCarSlip()" style="width:100%;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:15px;font-family:inherit;background:var(--surface);color:var(--t1);margin-bottom:10px;">
@@ -9868,9 +9868,9 @@ function printCarSlip(){
   var DW=600,DH=866,HEAD=60,TH=44;
   var rowH=Math.floor((DH-HEAD-TH-6)/n);
   var tbl=function(){
-    var h='<table class="ct-tb"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:30%"><col></colgroup>'
-      +'<tr><th>バス<br><small>（台目）</small></th><th>順</th><th>'+escHtml(c2)+'</th><th>'+escHtml(c3)+'</th></tr>';
-    for(var r=0;r<n;r++)h+='<tr><td></td><td></td><td></td><td></td></tr>';
+    var h='<table class="ct-tb"><colgroup><col style="width:17%"><col style="width:14%"><col style="width:11%"><col style="width:26%"><col></colgroup>'
+      +'<tr><th>日付</th><th>バス<br><small>台目</small></th><th>順</th><th>'+escHtml(c2)+'</th><th>'+escHtml(c3)+'</th></tr>';
+    for(var r=0;r<n;r++)h+='<tr><td class="ct-dt">／</td><td></td><td></td><td></td><td></td></tr>';
     return h+'</table>';
   };
   var html='<div class="cp">'
@@ -9882,12 +9882,13 @@ function printCarSlip(){
     +'.cp-b{display:flex;gap:14px;flex:1;}'
     +'.ct{flex:1;}'
     +'.ct-tb{width:100%;border-collapse:collapse;table-layout:fixed;}'
-    +'.ct-tb th{height:'+TH+'px;font-size:14px;font-weight:700;border:2px solid #000;background:#eee;line-height:1.15;}'
+    +'.ct-tb th{height:'+TH+'px;font-size:13px;font-weight:700;border:2px solid #000;background:#eee;line-height:1.15;}'
     +'.ct-tb th small{font-size:10px;font-weight:600;}'
     +'.ct-tb td{height:'+rowH+'px;border:1.5px solid #000;}'
     +'.ct-tb tr>*:first-child{border-left-width:2.5px;}.ct-tb tr>*:last-child{border-right-width:2.5px;}'
     +'.ct-tb tr:first-child>*{border-top-width:2.5px;}.ct-tb tr:last-child td{border-bottom-width:2.5px;}'
-    +'.ct-tb tr>*:nth-child(2){border-right-width:2.5px;}';
+    +'.ct-tb tr>*:nth-child(1),.ct-tb tr>*:nth-child(3){border-right-width:2.5px;}'
+    +'.ct-tb td.ct-dt{text-align:center;font-size:15px;color:#999;}';
   openFitPrint({title:title||'お車のお客様',bodyHtml:html,css:css,sizes:['B5P'],def:'B5P',designWidth:DW,key:'carslip_tbl'});
 }
 
