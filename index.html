@@ -11902,8 +11902,8 @@ var PRINT_PAPERS={
   A4P:{l:'A4 縦',w:210,h:297,page:'A4 portrait'},
   A5L:{l:'A5 横',w:210,h:148,page:'A5 landscape'},
   A5P:{l:'A5 縦',w:148,h:210,page:'A5 portrait'},
-  B5P:{l:'B5 縦',w:182,h:257,page:'182mm 257mm'}, // 日本のB5（JIS）。CSSの B5 は国際規格で大きさが違うので寸法で指定
-  B5L:{l:'B5 横',w:257,h:182,page:'257mm 182mm'},
+  B5P:{l:'B5 縦',w:182,h:257,page:'182mm 257mm',page2:'JIS-B5 portrait'}, // 日本のB5（JIS）。CSSの B5 は国際規格で大きさが違うので寸法で指定（JIS-B5 が使えるブラウザはそちらを使う）
+  B5L:{l:'B5 横',w:257,h:182,page:'257mm 182mm',page2:'JIS-B5 landscape'},
   R72:{l:'レシート 72mm',w:72,h:0,page:'72mm auto',m:2},
 };
 function _fitPrintPageScript(){
@@ -11911,7 +11911,11 @@ function _fitPrintPageScript(){
     var P=O.papers[key];
     var m=P.m!=null?P.m:8; // 余白（mm）
     var long=O.long||!P.h;
-    document.getElementById('pagesize').textContent='@page{size:'+P.page+';margin:'+m+'mm;}';
+    // page2（JIS-B5 など名前の指定）が使えないブラウザでは2つめの指定が無視され、寸法の指定が残る
+    document.getElementById('pagesize').textContent='@page{size:'+P.page+';margin:'+m+'mm;}'+(P.page2?'@page{size:'+P.page2+';}':'');
+    // 端末の印刷画面は前回の用紙・向きを覚えていることがあるので、何を選ぶか案内する
+    var hn=document.getElementById('phint');
+    if(hn){var nm=P.l.split(' ');hn.innerHTML='印刷の画面で 用紙 <b>'+nm[0]+'</b>'+(nm[1]?'・向き <b>'+nm[1]+'</b>':'')+' を選んでください';}
     O.sizes.forEach(function(k){var b=document.getElementById('b-'+k);if(b)b.className=k===key?'on':'';});
     var MM=96/25.4;
     var W=(P.w-m*2),H=P.h?(P.h-m*2):0;
@@ -11953,6 +11957,7 @@ function openFitPrint(opts){
     +'</style></head><body>'
     +'<div class="pbar"><span style="font-size:12px;font-weight:700;color:#555;">用紙</span>'
     +sizes.map(function(k){return '<button type="button" id="b-'+k+'" onclick="setSize(\''+k+'\')">'+PRINT_PAPERS[k].l+'</button>';}).join('')
+    +'<span id="phint" style="font-size:12px;color:#b45309;background:#fdf3e7;border:1px solid #f0d2a8;border-radius:6px;padding:4px 8px;"></span>'
     +'<button type="button" class="print" onclick="window.print()">🖨 印刷</button>'
     +'<button type="button" onclick="window.close()">閉じる</button></div>'
     +(opts.pages&&opts.pages.length
@@ -11982,6 +11987,7 @@ function _shiftPrintPageScript(){
   window.setSize=function(sz){
     var P=sz==='A4'?{w:297,h:210}:{w:420,h:297};
     document.getElementById('pagesize').textContent='@page{size:'+sz+' landscape;margin:8mm;}';
+    var hn=document.getElementById('phint');if(hn)hn.innerHTML='印刷の画面で 用紙 <b>'+sz+'</b>・向き <b>横</b> を選んでください';
     ['A3','A4'].forEach(function(x){document.getElementById('b-'+x).className=x===sz?'on':'';});
     var W=P.w-16,H=P.h-16,k=sz==='A4'?0.72:1; // 印刷できる範囲（mm）と、A4のときの縮小率
     var headH=9*k,gap=3*k;
@@ -12132,6 +12138,7 @@ function printShift(y,m){
     +'<div class="bar"><span style="font-size:13px;font-weight:700;color:#555;">用紙</span>'
     +'<button type="button" id="b-A3" onclick="setSize(\'A3\')">A3 横</button>'
     +'<button type="button" id="b-A4" onclick="setSize(\'A4\')">A4 横</button>'
+    +'<span id="phint" style="font-size:12px;color:#b45309;background:#fdf3e7;border:1px solid #f0d2a8;border-radius:6px;padding:4px 8px;"></span>'
     +'<button type="button" class="print" onclick="window.print()">🖨 印刷</button>'
     +'<button type="button" onclick="window.close()">閉じる</button></div>'
     +'<div id="sheet"></div>'
