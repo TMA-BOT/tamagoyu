@@ -217,7 +217,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
   #summary-body{display:block!important;visibility:visible!important;}
   #summary-body *{visibility:visible!important;}
 }
-.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1a1a18;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:200;}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1a1a18;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:10000;}
 .toast.show{opacity:1;}
 .role-badge{font-size:10px;padding:2px 8px;border-radius:20px;font-weight:600;margin-left:6px;}
 .role-admin{background:#f5f0ff;color:#4a2d8a;}
@@ -10388,6 +10388,25 @@ function closeConfirmModal(){
   _confirmCallback=null;
 }
 function showToast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2000);}
+// ===== 入力のある画面は、外側（暗い所）を押しても閉じない =====
+// 縦長の画面をスクロールしようとして外側を押し、入力が消えてしまうことがあったため。
+// 画面いっぱいの背景そのものを押したとき、その中に入力欄があれば閉じる処理まで届かないように止める（✕・保存・キャンセルで閉じる）。
+// 入力欄のないメニューやカレンダーなどは今までどおり外側で閉じる。
+var _bgTapToastAt=0;
+function _isInputBackdrop(el){
+  if(!el||el.nodeType!==1||el===document.body||el===document.documentElement)return false;
+  var cs=getComputedStyle(el);
+  if(cs.position!=='fixed')return false;
+  var r=el.getBoundingClientRect();
+  if(r.width<window.innerWidth-4||r.height<window.innerHeight-4)return false;
+  return !!el.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea,select');
+}
+document.addEventListener('click',function(e){
+  if(!_isInputBackdrop(e.target))return;
+  e.stopPropagation();e.preventDefault();
+  var now=Date.now();
+  if(now-_bgTapToastAt>2500){_bgTapToastAt=now;showToast('閉じるときは ✕ か 保存・キャンセル を押してください');}
+},true);
 
 let selectedDate=new Date(),calViewYear=selectedDate.getFullYear(),calViewMonth=selectedDate.getMonth();
 function formatDate(d){return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）';}
