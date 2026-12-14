@@ -221,6 +221,8 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
 .toast.show{opacity:1;}
 .role-badge{font-size:10px;padding:2px 8px;border-radius:20px;font-weight:600;margin-left:6px;}
 .role-admin{background:#f5f0ff;color:#4a2d8a;}
+.pop-tab{flex:1;padding:10px 8px;border-radius:10px;border:.5px solid var(--border2);background:none;font-size:14px;font-weight:700;color:var(--t2);cursor:pointer;font-family:inherit;}
+.pop-tab.on{background:#2d5a3d;border-color:#2d5a3d;color:#fff;}
 </style>
 </head>
 <body>
@@ -663,12 +665,22 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
             <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
           </div>
         </div>
-        <div class="card" style="cursor:pointer;margin-top:10px;" onclick="openIceTally()">
+        <div class="card" style="cursor:pointer;margin-top:10px;" onclick="openIceTally('ice')">
           <div style="display:flex;align-items:center;gap:12px;">
             <div style="font-size:28px;">🍦</div>
             <div>
               <div style="font-size:14px;font-weight:700;margin-bottom:2px;">POP・カウント表作成</div>
-              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）・お車のお客様の表（B5）を印刷</div>
+              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）を印刷</div>
+            </div>
+            <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
+          </div>
+        </div>
+        <div class="card" style="cursor:pointer;margin-top:10px;" onclick="openIceTally('car')">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="font-size:28px;">🚗</div>
+            <div>
+              <div style="font-size:14px;font-weight:700;margin-bottom:2px;">お車のお客様の表</div>
+              <div style="font-size:12px;color:var(--t2);">送迎バスのあとに来た車を書く表（B5）を印刷</div>
             </div>
             <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
           </div>
@@ -686,7 +698,12 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
         <div style="font-size:17px;font-weight:700;">🍦 POP・カウント表作成</div>
         <button onclick="closeIceTally()" style="width:32px;height:32px;border-radius:50%;border:.5px solid var(--border2);background:none;font-size:18px;cursor:pointer;color:var(--t2);">×</button>
       </div>
+      <div style="display:flex;gap:6px;padding:12px 20px 0;">
+        <button id="pop-tab-ice" onclick="switchPopTab('ice')" class="pop-tab">🍦 カウント表</button>
+        <button id="pop-tab-car" onclick="switchPopTab('car')" class="pop-tab">🚗 お車のお客様の表</button>
+      </div>
       <div style="padding:16px 20px;">
+        <div id="pop-sec-ice">
         <div style="font-size:12px;color:var(--t2);margin-bottom:6px;font-weight:600;">タイトル</div>
         <input id="ice-tally-title" oninput="saveIceTally()" style="width:100%;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:15px;font-family:inherit;background:var(--surface);color:var(--t1);margin-bottom:12px;">
         <div style="font-size:12px;color:var(--t2);margin-bottom:8px;line-height:1.6;">
@@ -698,8 +715,9 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
           <button onclick="printIceTally('P')" style="flex:1;min-width:140px;padding:12px;border-radius:10px;border:none;background:#2c4f7a;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">🖨 A4 縦で印刷</button>
           <button onclick="resetIceTally()" style="padding:12px 16px;border-radius:10px;border:.5px solid var(--border2);background:none;font-size:13px;cursor:pointer;color:var(--t2);">初期に戻す</button>
         </div>
-        <!-- お車のお客様の表（送迎バス①②のあとに来た順。B5 1枚） -->
-        <div style="border-top:.5px solid var(--border);margin-top:18px;padding-top:16px;">
+        </div>
+        <!-- お車のお客様の表（送迎バスのあとに来た車を書く。B5 1枚） -->
+        <div id="pop-sec-car">
           <div style="font-size:15px;font-weight:700;margin-bottom:4px;">🚗 お車のお客様の表（送迎バスのあと）</div>
           <div style="font-size:12px;color:var(--t2);margin-bottom:10px;line-height:1.6;">
             送迎バスのあとに来た車を書く表です。日付・バスの台目・順番・お部屋・車のナンバーを行ごとに書き込み、終わった行は線で消して次の日も続けて使えます。B5 1枚に表を2つ並べて印刷します。
@@ -9764,7 +9782,15 @@ function _iceTallyTitle(){
   var t=null;try{t=localStorage.getItem('ice_tally_title');}catch(e){}
   return t==null?ICE_TALLY_TITLE_DEFAULT:t;
 }
-function openIceTally(){
+// タブ：'ice'＝カウント表／'car'＝お車のお客様の表（便利ツールのカードごとに開くタブが決まる）
+function switchPopTab(t){
+  if(t!=='car')t='ice';
+  document.getElementById('pop-sec-ice').style.display=t==='ice'?'':'none';
+  document.getElementById('pop-sec-car').style.display=t==='car'?'':'none';
+  ['ice','car'].forEach(function(k){document.getElementById('pop-tab-'+k).classList.toggle('on',k===t);});
+}
+function openIceTally(tab){
+  switchPopTab(tab);
   document.getElementById('car-slip-title').value=_carSlipTitle();
   _carSlipFill();
   document.getElementById('ice-tally-title').value=_iceTallyTitle();
