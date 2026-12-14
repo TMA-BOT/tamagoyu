@@ -668,7 +668,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
             <div style="font-size:28px;">🍦</div>
             <div>
               <div style="font-size:14px;font-weight:700;margin-bottom:2px;">POP・カウント表作成</div>
-              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）・お車のお客様の表（B5・バス①②）を印刷</div>
+              <div style="font-size:12px;color:var(--t2);">正の字のカウント表（A4）・お車のお客様の表（B5）を印刷</div>
             </div>
             <div style="margin-left:auto;font-size:18px;color:var(--t3);">›</div>
           </div>
@@ -700,9 +700,9 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
         </div>
         <!-- お車のお客様の表（送迎バス①②のあとに来た順。B5 1枚） -->
         <div style="border-top:.5px solid var(--border);margin-top:18px;padding-top:16px;">
-          <div style="font-size:15px;font-weight:700;margin-bottom:4px;">🚗 お車のお客様の表（バス①・バス②）</div>
+          <div style="font-size:15px;font-weight:700;margin-bottom:4px;">🚗 お車のお客様の表（送迎バスのあと）</div>
           <div style="font-size:12px;color:var(--t2);margin-bottom:10px;line-height:1.6;">
-            送迎バス①・②それぞれのあとに来た車を、来た順に1・2・3…の行へ書く表です。B5 1枚に、バス①とバス②の表を左右に並べて印刷します。
+            送迎バスのあとに来た車を書く表です。バスの台目・順番・お部屋を書き込み、終わった行は線で消して次の日も使えます（日付は入れていません）。B5 1枚に表を2つ並べて印刷します。
           </div>
           <div style="font-size:12px;color:var(--t2);margin-bottom:6px;font-weight:600;">見出し</div>
           <input id="car-slip-title" oninput="saveCarSlip()" style="width:100%;box-sizing:border-box;padding:10px;border:.5px solid var(--border2);border-radius:8px;font-size:15px;font-family:inherit;background:var(--surface);color:var(--t1);margin-bottom:10px;">
@@ -712,7 +712,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
             <label style="flex:1;min-width:110px;font-size:12px;color:var(--t2);font-weight:600;">3列目の名前
               <input id="car-slip-c3" oninput="saveCarSlip()" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:.5px solid var(--border2);border-radius:8px;font-size:14px;font-family:inherit;background:var(--surface);color:var(--t1);"></label>
             <label style="width:90px;font-size:12px;color:var(--t2);font-weight:600;">行の数
-              <input id="car-slip-rows" type="number" min="3" max="25" oninput="saveCarSlip()" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:.5px solid var(--border2);border-radius:8px;font-size:14px;font-family:inherit;background:var(--surface);color:var(--t1);"></label>
+              <input id="car-slip-rows" type="number" min="5" max="30" oninput="saveCarSlip()" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:.5px solid var(--border2);border-radius:8px;font-size:14px;font-family:inherit;background:var(--surface);color:var(--t1);"></label>
           </div>
           <button onclick="printCarSlip()" style="width:100%;padding:12px;border-radius:10px;border:none;background:#2d5a3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">🖨 B5 で印刷</button>
         </div>
@@ -9838,7 +9838,7 @@ function printIceTally(ori){
 
 // ===== お車のお客様の表（送迎バス①・②のあとに来た車を順に書く。B5 1枚に左右2つ） =====
 // 送迎バスの到着でフロントが忙しく、インカムが聞き取れないときのため、紙に書いて渡す
-var CAR_SLIP_DEF={title:'お車でお越しのお客様',c2:'お部屋',c3:'メモ',rows:12};
+var CAR_SLIP_DEF={title:'お車でお越しのお客様',c2:'お部屋',c3:'メモ',lines:20};
 function _carSlipGet(k){
   var v=null;try{v=localStorage.getItem('car_slip_'+k);}catch(e){}
   return v==null?CAR_SLIP_DEF[k]:v;
@@ -9847,48 +9847,48 @@ function _carSlipTitle(){return _carSlipGet('title');}
 function _carSlipFill(){
   document.getElementById('car-slip-c2').value=_carSlipGet('c2');
   document.getElementById('car-slip-c3').value=_carSlipGet('c3');
-  document.getElementById('car-slip-rows').value=_carSlipGet('rows');
+  document.getElementById('car-slip-rows').value=_carSlipGet('lines');
 }
 function saveCarSlip(){
   try{
     localStorage.setItem('car_slip_title',document.getElementById('car-slip-title').value);
     localStorage.setItem('car_slip_c2',document.getElementById('car-slip-c2').value);
     localStorage.setItem('car_slip_c3',document.getElementById('car-slip-c3').value);
-    localStorage.setItem('car_slip_rows',document.getElementById('car-slip-rows').value);
+    localStorage.setItem('car_slip_lines',document.getElementById('car-slip-rows').value);
   }catch(e){}
 }
+// 日付・バスの番号・順番は印刷しない（何日か続けて使い、終わった行は線で消す）
 function printCarSlip(){
   saveCarSlip();
   var title=(document.getElementById('car-slip-title').value||'').trim();
   var c2=(document.getElementById('car-slip-c2').value||'').trim();
   var c3=(document.getElementById('car-slip-c3').value||'').trim();
-  var n=Math.max(3,Math.min(25,parseInt(document.getElementById('car-slip-rows').value)||12));
+  var n=Math.max(5,Math.min(30,parseInt(document.getElementById('car-slip-rows').value)||20));
   // B5縦（余白8mm：166×241mm）の縦横比で組み、行の高さで下までそろえる
-  var DW=600,DH=866,HEAD=74,BAND=52,TH=34;
-  var rowH=Math.floor((DH-HEAD-BAND-TH-6)/n);
-  var tbl=function(no){
-    var h='<div class="ct"><div class="ct-band">🚌 バス <span class="ct-no">'+no+'</span></div>'
-      +'<table class="ct-tb"><colgroup><col style="width:18%"><col style="width:36%"><col></colgroup>'
-      +'<tr><th>順</th><th>'+escHtml(c2)+'</th><th>'+escHtml(c3)+'</th></tr>';
-    for(var r=1;r<=n;r++)h+='<tr><td class="ct-n">'+r+'</td><td></td><td></td></tr>';
-    return h+'</table></div>';
+  var DW=600,DH=866,HEAD=60,TH=44;
+  var rowH=Math.floor((DH-HEAD-TH-6)/n);
+  var tbl=function(){
+    var h='<table class="ct-tb"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:30%"><col></colgroup>'
+      +'<tr><th>バス<br><small>（台目）</small></th><th>順</th><th>'+escHtml(c2)+'</th><th>'+escHtml(c3)+'</th></tr>';
+    for(var r=0;r<n;r++)h+='<tr><td></td><td></td><td></td><td></td></tr>';
+    return h+'</table>';
   };
   var html='<div class="cp">'
-    +'<div class="cp-h"><span class="cp-t">🚗 '+escHtml(title)+'</span><span class="cp-d">　　月　　日</span></div>'
-    +'<div class="cp-b">'+tbl('①')+tbl('②')+'</div></div>';
+    +'<div class="cp-h"><span class="cp-t">🚗 '+escHtml(title)+'</span></div>'
+    +'<div class="cp-b"><div class="ct">'+tbl()+'</div><div class="ct">'+tbl()+'</div></div></div>';
   var css='.cp{width:'+DW+'px;height:'+DH+'px;box-sizing:border-box;color:#000;display:flex;flex-direction:column;}'
-    +'.cp-h{height:'+(HEAD-14)+'px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:6px;box-sizing:border-box;}'
-    +'.cp-t{font-size:24px;font-weight:800;}.cp-d{font-size:16px;}'
+    +'.cp-h{height:'+(HEAD-12)+'px;margin-bottom:12px;display:flex;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:6px;box-sizing:border-box;}'
+    +'.cp-t{font-size:24px;font-weight:800;}'
     +'.cp-b{display:flex;gap:14px;flex:1;}'
-    +'.ct{flex:1;display:flex;flex-direction:column;}'
-    +'.ct-band{height:'+BAND+'px;box-sizing:border-box;border:2.5px solid #000;border-radius:14px 14px 0 0;border-bottom:none;display:flex;align-items:center;justify-content:center;gap:6px;font-size:24px;font-weight:800;}'
-    +'.ct-no{font-size:32px;}'
+    +'.ct{flex:1;}'
     +'.ct-tb{width:100%;border-collapse:collapse;table-layout:fixed;}'
-    +'.ct-tb th{height:'+TH+'px;font-size:14px;font-weight:700;border:2px solid #000;background:#eee;}'
+    +'.ct-tb th{height:'+TH+'px;font-size:14px;font-weight:700;border:2px solid #000;background:#eee;line-height:1.15;}'
+    +'.ct-tb th small{font-size:10px;font-weight:600;}'
     +'.ct-tb td{height:'+rowH+'px;border:1.5px solid #000;}'
-    +'.ct-tb td.ct-n{text-align:center;font-size:'+Math.min(26,Math.max(16,Math.floor(rowH*.45)))+'px;font-weight:800;}'
-    +'.ct-tb tr>*:first-child{border-left-width:2.5px;}.ct-tb tr>*:last-child{border-right-width:2.5px;}.ct-tb tr:last-child td{border-bottom-width:2.5px;}';
-  openFitPrint({title:title||'お車のお客様',bodyHtml:html,css:css,sizes:['B5P','B5L'],def:'B5P',designWidth:DW,key:'carslip_tbl'});
+    +'.ct-tb tr>*:first-child{border-left-width:2.5px;}.ct-tb tr>*:last-child{border-right-width:2.5px;}'
+    +'.ct-tb tr:first-child>*{border-top-width:2.5px;}.ct-tb tr:last-child td{border-bottom-width:2.5px;}'
+    +'.ct-tb tr>*:nth-child(2){border-right-width:2.5px;}';
+  openFitPrint({title:title||'お車のお客様',bodyHtml:html,css:css,sizes:['B5P'],def:'B5P',designWidth:DW,key:'carslip_tbl'});
 }
 
 // ===== お品書き機能 =====
