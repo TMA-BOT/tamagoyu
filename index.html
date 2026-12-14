@@ -320,6 +320,7 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
           <div class="sec-label" style="margin:0;" id="guests-day-label">本日のお部屋状況</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
             <button id="bulk-venue-btn" onclick="openBulkEditModal()" style="display:none;padding:7px 12px;border-radius:var(--r);border:none;background:var(--green);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">✏️ まとめて設定 (<span id="bulk-venue-count">0</span>)</button>
+            <button onclick="openTimeListModal()" id="time-list-btn" style="padding:7px 12px;border-radius:var(--r);border:.5px solid var(--blue);background:var(--blue-l,#eef4fb);color:var(--blue);font-size:12px;font-weight:600;cursor:pointer;">⏰ 時間を入力</button>
             <button onclick="autoAssignVenues()" id="auto-venue-btn" style="padding:7px 12px;border-radius:var(--r);border:.5px solid var(--green);background:var(--green-l);color:var(--green);font-size:12px;font-weight:600;cursor:pointer;">⚡ 会場を自動振り分け</button>
             <button id="bulk-checkout-btn" onclick="bulkCheckout()" style="display:none;padding:7px 12px;border-radius:var(--r);border:.5px solid var(--red);background:var(--red-l);color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">チェックアウト (<span id="bulk-count">0</span>)</button>
           </div>
@@ -6117,6 +6118,112 @@ function openBulkEditModal(){
     pushData();buildGuests();
     if(document.getElementById('panel-meals')&&document.getElementById('panel-meals').classList.contains('active'))buildMeals();
     showToast(n+'部屋の設定を変更しました');
+  }
+  render();
+  document.body.appendChild(overlay);
+}
+
+// ===== 夕食・朝食の時間を一覧でタップ入力（指示書を見ながら） =====
+// 1部屋1行。タップした時間はすぐ反映し、少し待ってまとめて保存する。同じ時間をもう一度押すと空欄に戻す
+var _tmSaveT=null;
+function openTimeListModal(){
+  if((window._userRole||'viewer')==='viewer'){showToast('ログインが必要です');return;}
+  if(!GUESTS.length){showToast('お部屋情報がありません');return;}
+  var opts=function(id,key){
+    var a=Array.from(document.querySelectorAll('#'+id+' option')).map(function(o){return o.value;}).filter(Boolean);
+    GUESTS.forEach(function(g){var v=g[key];if(v&&a.indexOf(v)<0)a.push(v);}); // CSVなどで入った別の時間も選べるように
+    return a.sort(function(x,y){var f=function(t){var m=String(t).match(/(\d+):(\d+)/);return m?(+m[1])*60+(+m[2]):9999;};return f(x)-f(y);});
+  };
+  var DIN=opts('em-dinner','dinner'),BF=opts('em-breakfast','breakfast');
+  var roomKey=function(r){var n=parseInt(r,10);return isNaN(n)?99999:n;};
+  var rooms=function(){return GUESTS.slice().sort(function(a,b){return roomKey(a.room)-roomKey(b.room)||String(a.room).localeCompare(String(b.room));});};
+  var byRoom=function(r){return GUESTS.find(function(g){return g.room===r;});}; // ほかの端末の変更で入れ替わっても部屋番号で探す
+  var onlyBlank=false;
+
+  var old=document.getElementById('time-list-overlay');if(old)old.remove();
+  var overlay=document.createElement('div');
+  overlay.id='time-list-overlay';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:400;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--surface);border-radius:var(--rl);width:100%;max-width:560px;margin:auto;';
+  overlay.appendChild(box);
+  function close(){
+    clearTimeout(_tmSaveT);_tmSaveT=null;
+    overlay.remove();pushData();buildGuests();
+    if(document.getElementById('panel-meals')&&document.getElementById('panel-meals').classList.contains('active'))buildMeals();
+  }
+  overlay.addEventListener('click',function(e){if(e.target===overlay)close();});
+  function saveSoon(){clearTimeout(_tmSaveT);_tmSaveT=setTimeout(function(){_tmSaveT=null;pushData();},800);}
+  var CH=function(on,kind){
+    var c=kind==='d'?'#b45309':'#2c4f7a',l=kind==='d'?'#fdf3e7':'#eaf1fa';
+    return 'min-width:62px;padding:9px 8px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;border:2px solid '+(on?c:'var(--border2)')+';background:'+(on?c:l)+';color:'+(on?'#fff':c)+';';
+  };
+  function counts(){
+    var d=0,b=0;GUESTS.forEach(function(g){if(hasDinner(g)&&!g.dinner)d++;if(hasBreakfast(g)&&!g.breakfast)b++;});
+    return {d:d,b:b};
+  }
+  function render(){
+    var c=counts(),list=rooms();
+    if(onlyBlank)list=list.filter(function(g){return (hasDinner(g)&&!g.dinner)||(hasBreakfast(g)&&!g.breakfast);});
+    var h='<div style="position:sticky;top:-12px;z-index:2;background:var(--surface);border-radius:var(--rl) var(--rl) 0 0;padding:14px 16px 10px;border-bottom:.5px solid var(--border);">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;">'
+      +'<div style="font-size:16px;font-weight:700;">⏰ 夕食・朝食の時間</div>'
+      +'<button type="button" data-act="close" style="padding:8px 14px;border-radius:var(--r);border:none;background:var(--green);color:#fff;font-size:13px;font-weight:700;cursor:pointer;">完了</button></div>'
+      +'<div style="font-size:12px;color:var(--t2);margin-top:4px;">時間をタップするとすぐ入ります。もう一度押すと空欄に戻ります。</div>'
+      +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:12px;">'
+      +'<span style="font-weight:700;color:'+(c.d?'#b45309':'var(--t3)')+';">夕食 未入力 '+c.d+'</span>'
+      +'<span style="font-weight:700;color:'+(c.b?'#2c4f7a':'var(--t3)')+';">朝食 未入力 '+c.b+'</span>'
+      +'<label style="margin-left:auto;display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--t2);"><input type="checkbox" data-act="blank"'+(onlyBlank?' checked':'')+'>未入力の部屋だけ</label></div>';
+    // 空欄の部屋にまとめて
+    if(c.d||c.b){
+      h+='<div style="margin-top:8px;padding:8px;border-radius:8px;background:var(--surface2);font-size:12px;color:var(--t2);">'
+        +'<div style="margin-bottom:5px;">未入力の部屋にまとめて入れる</div><div style="display:flex;gap:5px;flex-wrap:wrap;">';
+      if(c.d)DIN.forEach(function(v){h+='<button type="button" data-fill="dinner" data-v="'+escHtml(v)+'" style="padding:6px 10px;border-radius:8px;border:1px solid #b45309;background:none;color:#b45309;font-size:12px;font-weight:700;cursor:pointer;">夕 '+escHtml(v)+'</button>';});
+      if(c.b)BF.forEach(function(v){h+='<button type="button" data-fill="breakfast" data-v="'+escHtml(v)+'" style="padding:6px 10px;border-radius:8px;border:1px solid #2c4f7a;background:none;color:#2c4f7a;font-size:12px;font-weight:700;cursor:pointer;">朝 '+escHtml(v)+'</button>';});
+      h+='</div></div>';
+    }
+    h+='</div><div style="padding:4px 12px 14px;">';
+    if(!list.length)h+='<div style="padding:24px;text-align:center;color:var(--t3);font-size:13px;">未入力の部屋はありません ✓</div>';
+    list.forEach(function(g){
+      var din=hasDinner(g),bf=hasBreakfast(g);
+      var adult=(g.man||0)+(g.woman||0),kids=(g.ca||0)+(g.cb||0);
+      h+='<div style="display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:.5px solid var(--border);">'
+        +'<div style="flex:none;width:64px;">'
+        +'<div style="font-size:20px;font-weight:800;line-height:1.1;">'+escHtml(g.room)+'</div>'
+        +'<div style="font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+escHtml(g.name||'')+'</div>'
+        +'<div style="font-size:11px;color:var(--t2);">'+adult+'名'+(kids?'+子'+kids:'')+(g.dinnerType?'・'+escHtml(g.dinnerType):'')+'</div></div>'
+        +'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">';
+      h+='<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;"><span style="width:18px;font-size:12px;font-weight:700;color:#b45309;">夕</span>';
+      if(din)DIN.forEach(function(v){h+='<button type="button" data-room="'+escHtml(g.room)+'" data-k="dinner" data-v="'+escHtml(v)+'" style="'+CH(g.dinner===v,'d')+'">'+escHtml(v)+'</button>';});
+      else h+='<span style="font-size:12px;color:var(--t3);">夕食なし</span>';
+      h+='</div><div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;"><span style="width:18px;font-size:12px;font-weight:700;color:#2c4f7a;">朝</span>';
+      if(bf)BF.forEach(function(v){h+='<button type="button" data-room="'+escHtml(g.room)+'" data-k="breakfast" data-v="'+escHtml(v)+'" style="'+CH(g.breakfast===v,'b')+'">'+escHtml(v)+'</button>';});
+      else h+='<span style="font-size:12px;color:var(--t3);">朝食なし</span>';
+      h+='</div></div></div>';
+    });
+    h+='</div>';
+    var st=overlay.scrollTop;
+    box.innerHTML=h;
+    overlay.scrollTop=st;
+    box.querySelectorAll('[data-act="close"]').forEach(function(b){b.onclick=close;});
+    var cb=box.querySelector('[data-act="blank"]');if(cb)cb.onchange=function(){onlyBlank=this.checked;render();};
+    box.querySelectorAll('[data-k]').forEach(function(b){
+      b.onclick=function(){
+        var g=byRoom(b.dataset.room);if(!g)return;
+        var k=b.dataset.k;g[k]=(g[k]===b.dataset.v)?'':b.dataset.v;
+        saveSoon();render();
+      };
+    });
+    box.querySelectorAll('[data-fill]').forEach(function(b){
+      b.onclick=function(){
+        var k=b.dataset.fill,v=b.dataset.v,n=0;
+        var blank=GUESTS.filter(function(g){return (k==='dinner'?hasDinner(g):hasBreakfast(g))&&!g[k];});
+        if(!blank.length)return;
+        if(!confirm((k==='dinner'?'夕食':'朝食')+'の時間が未入力の'+blank.length+'部屋に '+v+' を入れますか？'))return;
+        blank.forEach(function(g){g[k]=v;n++;});
+        saveSoon();render();showToast((k==='dinner'?'夕食':'朝食')+' '+v+' を'+n+'部屋に入れました');
+      };
+    });
   }
   render();
   document.body.appendChild(overlay);
