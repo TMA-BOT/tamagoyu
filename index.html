@@ -6919,16 +6919,24 @@ function _sheetGrid(c){
   // 縦の線
   var xs=[],cp=new Float32Array(W);
   for(var y2=top;y2<bot;y2++){var o2=y2*W;for(var x2=0;x2<W;x2++)cp[x2]+=g[o2+x2];}
-  for(var x3=0;x3<W;x3++){cp[x3]/=(bot-top);if(cp[x3]>0.5)xs.push(x3);}
+  for(var x3=0;x3<W;x3++)cp[x3]/=(bot-top);
+  // 縦線は薄く・少し斜めに出ることがあるので、となり合う3列の合計で見る
+  for(var x4=1;x4<W-1;x4++){if(cp[x4-1]+cp[x4]+cp[x4+1]>0.55)xs.push(x4);}
   var X=_sheetGroup(xs,8);
-  if(X.length<4)return null;
-  var L=X[0],R=X[X.length-1],T0=SHEET_COLS[0],T1=SHEET_COLS[SHEET_COLS.length-1];
+  // 表の左端・右端は横線の端から決める（縦線より確実）
+  var hf=new Float32Array(W);
+  TY.forEach(function(ty){for(var x5=0;x5<W;x5++){var d=0;for(var dy=-3;dy<=3;dy++){var yy=ty+dy;if(yy>=0&&yy<H&&g[yy*W+x5]){d=1;break;}}hf[x5]+=d;}});
+  var L=-1,R=-1;for(var x6=0;x6<W;x6++){if(hf[x6]/TY.length>0.8){if(L<0)L=x6;R=x6;}}
+  if(L<0||R-L<W*.5)return null;
+  X=X.filter(function(xx){return xx>=L-15&&xx<=R+15;});
+  var T0=SHEET_COLS[0],T1=SHEET_COLS[SHEET_COLS.length-1];
   // 決まった列の位置（比率）にいちばん近い線を使う
   var cols=SHEET_COLS.map(function(t){
     var e=L+(t-T0)/(T1-T0)*(R-L),bx=null;
     X.forEach(function(xx){if(Math.abs(xx-e)<(R-L)*.015&&(bx===null||Math.abs(xx-e)<Math.abs(bx-e)))bx=xx;});
     return bx===null?Math.round(e):bx;
   });
+  cols[0]=L;cols[cols.length-1]=R;
   // 人数〜幼の細かい区切り（点線）：比率の近くでいちばん濃い所
   var a0=cols[7],a1=cols[8];
   var sub=SHEET_SUB.map(function(r,i){
@@ -6940,6 +6948,10 @@ function _sheetGrid(c){
 }
 function _sheetInk(G,x0,y0,x1,y1){
   var n=0,t=0;for(var y=y0;y<y1;y++){var o=y*G.W;for(var x=x0;x<x1;x++){n+=G.g[o+x];t++;}}return t?n/t:0;
+}
+function _sheetInkIn(G,r,x0,x1){ // マスの内側（上下左右15%を除く）の黒さ
+  var w=x1-x0,h=r[1]-r[0],dx=Math.max(w*.15,Math.min(14,w*.3)); // 細い列は点線を避けて左右を広めに除く
+  return _sheetInk(G,Math.round(x0+dx),Math.round(r[0]+h*.15),Math.round(x1-dx),Math.round(r[1]-h*.15));
 }
 function _sheetCrop(c,x0,y0,x1,y1,scale,pad){
   scale=scale||1;pad=pad||0;
@@ -6965,11 +6977,13 @@ function _sheetAlignRooms(reads,ALL){
   for(var i=0;i<=n;i++){dp.push(new Array(m+1).fill(INF));bk.push(new Array(m+1).fill(0));}
   for(var j=0;j<=m;j++)dp[0][j]=0;
   for(var i2=1;i2<=n;i2++){
-    var bestK=0;
+    // 指示書は空き部屋も含めて部屋番号順に並ぶので、部屋を飛ばすたびに1ずつ減点（1行目はどこから始めてもよい）
+    var bestK=0,SKIP=i2>1?1:0;
     for(var j2=1;j2<=m;j2++){
-      if(dp[i2-1][j2-1]<dp[i2-1][bestK])bestK=j2-1; // 前の行はそれより前の部屋
+      var k=j2-1;
+      if(dp[i2-1][k]-k*SKIP<dp[i2-1][bestK]-bestK*SKIP)bestK=k;
       var r=reads[i2-1];
-      dp[i2][j2]=dp[i2-1][bestK]+dist(r.t,ALL[j2-1])*(r.c>=50?1:.5);bk[i2][j2]=bestK;
+      dp[i2][j2]=dp[i2-1][bestK]+(j2-1-bestK)*SKIP+dist(r.t,ALL[j2-1])*(r.c>=50?1:.5);bk[i2][j2]=bestK;
     }
   }
   var jj=1;for(var j3=1;j3<=m;j3++)if(dp[n][j3]<dp[n][jj])jj=j3;
@@ -7010,20 +7024,22 @@ async function readSheetFile(file,progress){
     var rooms=_sheetAlignRooms(reads,ALL);
     var used=[];
     G.rows.forEach(function(r,i){
-      var ink=function(x0,x1){var b=cell(r,x0,x1);return _sheetInk(G,b[0],b[1],b[2],b[3]);};
-      if(ink(C[2],C[3])>0.01||ink(C[4],C[5])>0.01||ink(C[5],C[6])>0.01||ink(S[0],S[1])>0.006)used.push(i);
+      // マスの真ん中だけで見る（手書きの矢印・罫線のにじみで空き部屋を拾わないように）
+      var ink=function(x0,x1){return _sheetInkIn(G,r,x0,x1);};
+      if(ink(S[0],S[1])>0.006||ink(S[1],S[2])>0.006||ink(S[2],S[3])>0.006||(ink(C[2],C[3])>0.02&&ink(C[4],C[5])>0.02))used.push(i);
     });
     for(var u=0;u<used.length;u++){
       var i4=used[u],r=G.rows[i4],rh=r[1]-r[0];
       progress((pages.length>1?(p+1)+'ページ目：':'')+'読み取り中… '+(u+1)+'/'+used.length+'部屋');
       var inkOf=function(x0,x1){var b=cell(r,x0,x1);return _sheetInk(G,b[0],b[1],b[2],b[3]);};
       var ocr=async function(w,x0,x1,params,scale,pad){var b=cell(r,x0,x1);return _sheetOcr(w,_sheetCrop(c,b[0],b[1],b[2],b[3],scale,pad),params);};
-      var dig=async function(x0,x1){return inkOf(x0,x1)>0.006?ocr(W.e,x0,x1,{tessedit_char_whitelist:D,tessedit_pageseg_mode:'10'}):{t:'',c:100};};
+      var dig=async function(x0,x1){return _sheetInkIn(G,r,x0,x1)>0.006?ocr(W.e,x0,x1,{tessedit_char_whitelist:D,tessedit_pageseg_mode:'10'}):{t:'',c:100};};
       var row={room:rooms[i4],read:reads[i4].t,roomConf:reads[i4].c,low:{}};
       row.fixed=row.room!==reads[i4].t;
       var vv=await ocr(W.j,C[2],C[3],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'});
       row.venue=_sheetVenue(vv.t,venues);if(!row.venue||vv.c<50)row.low.venue=1;
-      var hasDin=inkOf(C[4],C[5])>0.01,hasBf=inkOf(C[5],C[6])>0.01;
+      var hasDin=_sheetInkIn(G,r,C[4],C[5])>0.01,hasBf=_sheetInkIn(G,r,C[5],C[6])>0.01;
+      var hasVen=_sheetInkIn(G,r,C[2],C[3])>0.01;
       var dn=hasDin?await ocr(W.j,C[4],C[5],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'}):{t:'',c:100};
       row.din=!hasDin?'':(/中|華/.test(dn.t)?'中華':(/会|席/.test(dn.t)?'会席':''));
       if(hasDin&&!row.din)row.low.din=1;
@@ -7041,7 +7057,13 @@ async function readSheetFile(file,progress){
       var num=function(o){return parseInt(o.t)||0;};
       row.pax=num(pax);row.m=num(m);row.f=num(f);row.ca=num(a);row.cb=num(bb);row.baby=num(bz);
       [['m',m],['f',f],['ca',a],['cb',bb],['baby',bz]].forEach(function(x){if(x[1].t&&x[1].c<60)row.low[x[0]]=1;});
-      if(row.pax!==row.m+row.f+row.ca+row.cb+row.baby)row.low.pax=1;
+      var KS=['m','f','ca','cb','baby'],sum=function(){return KS.reduce(function(t,k){return t+row[k];},0);};
+      if(row.pax&&row.pax!==sum()){
+        // 合計が合わないとき、1つを0にすると合うなら、そこは手書きの印などの読み違いとみなす
+        var hit=KS.filter(function(k){return row[k]&&sum()-row[k]===row.pax;});
+        if(hit.length===1){row[hit[0]]=0;row.low[hit[0]]=1;}
+        else row.low.pax=1;
+      }
       // 時間（印刷されていれば。手書きはたいてい読めない）
       var tm=async function(x0,x1){
         if(inkOf(x0,x1)<=0.01)return {v:'',low:0};
@@ -7056,6 +7078,17 @@ async function readSheetFile(file,progress){
       if(inkOf(C[14],C[15])>0.004)notes.push((await ocr(W.j,C[14],C[15],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t);
       row.noteRead=notes.filter(Boolean).join(' / ');
       row.alg=SHEET_ALG.test(row.noteRead);
+      // 会場・夕食・朝食が空で、すぐ上の部屋が読めていれば「〃（上と同じ）」とみなす（団体の2部屋目以降）
+      var prev=result[result.length-1];
+      if(!hasVen&&!hasDin&&!hasBf&&prev&&prev._page===p&&prev._ri===i4-1){
+        row.ditto=true;row.venue=prev.venue;row.din=prev.din;row.stayType=prev.stayType;row.dayuse=prev.dayuse;
+        delete row.low.venue;delete row.low.din;
+        if(row.low.sd||row.low.sn){row.sd=prev.sd;row.sn=prev.sn;delete row.low.sd;delete row.low.sn;}
+        if(!row.dinner)row.dinner=prev.dinner;if(!row.breakfast)row.breakfast=prev.breakfast;
+      }
+      // 会場が空で夕食・朝食の欄に線だけ（日帰りなど）
+      if(!row.ditto&&!row.venue&&hasDin&&!row.din&&!/朝/.test(dn.t)){row.dayuse=true;}
+      row._page=p;row._ri=i4;
       if(!row.alg&&notes.length){ // 「AL」は英字なので英語の読み取りでも確かめる
         for(var nc=13;nc<=14&&!row.alg;nc++){
           if(inkOf(C[nc],C[nc+1])>0.004&&/A\s*L/.test((await ocr(W.e,C[nc],C[nc+1],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t))row.alg=true;
@@ -7097,10 +7130,10 @@ function onSheetFileSelected(input){
 function openSheetConfirm(rows){
   var ALL=Array.from(document.querySelectorAll('#em-room option')).map(function(o){return o.value;}).filter(function(v){return /^\d+$/.test(v);});
   var venues=Array.from(document.querySelectorAll('#em-dinner-venue option')).map(function(o){return o.value;}).filter(Boolean);
-  var TYPES=['会席','会席2日目','会席3日目','中華','朝食のみ','素泊まり'];
+  var TYPES=['会席','会席2日目','会席3日目','中華','朝食のみ','素泊まり','日帰り・部屋利用'];
   rows.forEach(function(r){
     r.on=true;r.addNote='';
-    r.type=r.stayType==='breakfast'?'朝食のみ':r.stayType==='sudomari'?'素泊まり':(r.din==='中華'?'中華':(r.sd>=2?(r.sd>=3?'会席3日目':'会席2日目'):'会席'));
+    r.type=r.dayuse?'日帰り・部屋利用':r.stayType==='breakfast'?'朝食のみ':r.stayType==='sudomari'?'素泊まり':(r.din==='中華'?'中華':(r.sd>=2?(r.sd>=3?'会席3日目':'会席2日目'):'会席'));
   });
   var old=document.getElementById('sheet-confirm');if(old)old.remove();
   var ov=document.createElement('div');ov.id='sheet-confirm';
@@ -7147,6 +7180,8 @@ function openSheetConfirm(rows){
         +'<label style="display:flex;flex-direction:column;gap:2px;">夕食時間<input data-i="'+i+'" data-k="dinner" value="'+escHtml(r.dinner)+'" placeholder="なし" style="'+inp('width:70px;'+(r.low.dinner?LOW:''))+'"></label>'
         +'<label style="display:flex;flex-direction:column;gap:2px;">朝食時間<input data-i="'+i+'" data-k="breakfast" value="'+escHtml(r.breakfast)+'" placeholder="なし" style="'+inp('width:70px;'+(r.low.breakfast?LOW:''))+'"></label>'
         +'</div>'
+        +(r.ditto?'<div style="font-size:11px;color:#a07000;margin-top:4px;">会場・夕食が空欄なので、上の部屋と同じ（〃）として読みました。</div>':'')
+        +(r.dayuse?'<div style="font-size:11px;color:#a07000;margin-top:4px;">会場が空欄・夕食が線だけなので、日帰り・部屋利用として読みました。</div>':'')
         +(r.low.pax?'<div style="font-size:11px;color:#a07000;margin-top:4px;">人数の合計（指示書は'+r.pax+'名）と内訳が合いません。画像を見て確かめてください。</div>':'')
         +(r.low.dinner||r.low.breakfast?'<div style="font-size:11px;color:#a07000;margin-top:4px;">時間が手書きのようで読めませんでした。画像を見て入れてください。</div>':'')
         +'<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:11px;color:var(--t3);">備考に追加<input data-i="'+i+'" data-k="addNote" value="'+escHtml(r.addNote)+'" placeholder="アレルギーなど（空なら追加しない）" style="'+inp('flex:1;min-width:0;')+'"></label>'
@@ -7183,17 +7218,18 @@ function openSheetConfirm(rows){
     }
     var add=0,upd=0;
     list.forEach(function(r){
-      var stayType=r.type==='朝食のみ'?'breakfast':r.type==='素泊まり'?'sudomari':'normal';
+      var stayType=r.type==='朝食のみ'?'breakfast':r.type==='素泊まり'?'sudomari':r.type==='日帰り・部屋利用'?'dayuse':'normal';
       var sd=Math.max(1,r.sd||1),sn=Math.max(sd,r.sn||1);
       var ci=new Date(selectedDate.getFullYear(),selectedDate.getMonth(),selectedDate.getDate()-(sd-1));
       var u={man:(r.m||0)+(r.f||0),woman:0,ca:r.ca||0,cb:r.cb||0,baby:r.baby||0,
         stayType:stayType,dinnerType:stayType==='normal'?r.type:'会席',
-        dinnerVenue:stayType==='normal'?r.venue:'',breakfastVenue:stayType==='sudomari'?'':r.venue,
+        dinnerVenue:stayType==='normal'?r.venue:'',breakfastVenue:(stayType==='sudomari'||stayType==='dayuse')?'':r.venue,
         nights:sn,checkInDate:getDateKey(ci)};
       if(stayType==='normal'&&r.dinner)u.dinner=r.dinner;
       if(stayType!=='normal')u.dinner='';
-      if(stayType!=='sudomari'&&r.breakfast)u.breakfast=r.breakfast;
-      if(stayType==='sudomari')u.breakfast='';
+      var noBf=stayType==='sudomari'||stayType==='dayuse';
+      if(!noBf&&r.breakfast)u.breakfast=r.breakfast;
+      if(noBf)u.breakfast='';
       var g=GUESTS.find(function(x){return x.room===r.room;});
       var note=String(r.addNote||'').trim();
       if(g){
