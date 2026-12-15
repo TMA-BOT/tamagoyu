@@ -6982,7 +6982,7 @@ function _sheetVenue(t,venues){
   venues.forEach(function(v){var s=0;v.split('').forEach(function(ch){if(t.indexOf(ch)>=0)s++;});if(s>bs){bs=s;best=v;}});
   return best;
 }
-var SHEET_ALG=/アレル|ＡＬＧ|ALG|抜き|ぬき|除去|NG|ＮＧ|不可|食べられ|苦手/;
+var SHEET_ALG=/A\s*L|Ａ\s*Ｌ|アレル|抜き|ぬき|除去|NG|ＮＧ|不可|食べられ|苦手/; // 指示書では「AL」と書くのが基本
 async function readSheetFile(file,progress){
   var pages=await _sheetPages(file,progress);
   var W=await _sheetWorkers(progress);
@@ -7056,6 +7056,11 @@ async function readSheetFile(file,progress){
       if(inkOf(C[14],C[15])>0.004)notes.push((await ocr(W.j,C[14],C[15],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t);
       row.noteRead=notes.filter(Boolean).join(' / ');
       row.alg=SHEET_ALG.test(row.noteRead);
+      if(!row.alg&&notes.length){ // 「AL」は英字なので英語の読み取りでも確かめる
+        for(var nc=13;nc<=14&&!row.alg;nc++){
+          if(inkOf(C[nc],C[nc+1])>0.004&&/A\s*L/.test((await ocr(W.e,C[nc],C[nc+1],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t))row.alg=true;
+        }
+      }
       // 確認用に、その行の画像（部屋名〜朝食時間）
       var sk=900/(C[10]-C[0]+8),strip=_sheetCrop(c,C[0]-4,r[0]-4,C[10]+4,r[1]+4,sk);
       var sxx=strip.getContext('2d');sxx.fillStyle='#e8e6e2';sxx.fillRect((C[1]-C[0]+8)*sk,0,(C[2]-C[1]-6)*sk,strip.height); // お客様名は消す
