@@ -305,6 +305,12 @@ html,body{height:100%;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;back
               <button onclick="clearCsvPreview()" style="padding:10px 14px;border-radius:var(--r);background:none;border:.5px solid var(--border2);font-size:13px;color:var(--t2);cursor:pointer;">キャンセル</button>
             </div>
           </div>
+          <label style="display:block;margin-top:10px;padding:12px;border:1.5px dashed var(--border2);border-radius:var(--r);text-align:center;cursor:pointer;background:var(--surface2);" id="sheet-upload-label">
+            <span style="font-size:20px;">📄</span>
+            <div style="font-size:13px;font-weight:600;color:var(--blue);margin-top:4px;">指示書（スキャンしたPDF）から取り込む</div>
+            <div style="font-size:10px;color:var(--t3);margin-top:2px;line-height:1.5;">部屋番号・会場・夕食の種類・泊数・人数を読み取ります（表示中の日に取り込み）<br>複合機でスキャンしたPDFを選んでください。読み取り後に確認・修正できます</div>
+            <input type="file" id="sheet-file-input" accept=".pdf,application/pdf,image/*" style="display:none;" onchange="onSheetFileSelected(this)">
+          </label>
         </div>
         <div style="text-align:right;margin-top:16px;padding-top:12px;border-top:.5px solid var(--border);">
           <button onclick="clearTodayData()" style="font-size:10px;padding:3px 8px;border:.5px solid var(--border2);background:none;border-radius:10px;cursor:pointer;color:var(--t3);">今日のデータをクリア</button>
@@ -6804,6 +6810,406 @@ function clearCsvPreview(){
   const n=document.getElementById('csv-file-name');if(n)n.textContent='ファイル未選択';
   const f=document.getElementById('csv-file-input');if(f)f.value='';
 }
+// ===== 指示書（部屋割り表）をスキャンしたPDFから取り込む =====
+// 複合機でスキャンしたPDF（画像）から表のマスを見つけ、1マスずつ文字を読む（Tesseract.js。端末の中だけで読む）。
+// 読む項目：部屋番号・会場・夕食（会席/中華）・泊目/泊数・人数（男・女・子A・子B・添い寝）・夕食/朝食の時間（印刷のときだけ）・備考（参考）
+// お客様の名前は読まない。読んだ結果は確認画面で直してから取り込む。
+var SHEET_LIB={
+  pdf:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  pdfWorker:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  tess:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+  tessWorker:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+  tessCore:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+  lang:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/'
+};
+// 指示書の列の区切り（スキャン 300dpi・横向きにした表の左端〜右端の位置。用紙の形が同じなら比率で使える）
+// 部屋名｜お客様名｜会場｜担当者｜夕食｜朝食｜泊目/泊数｜人数・男・女・A・B・幼｜夕食時間｜朝食時間｜乗り物｜到着｜経由｜裏備考｜備考
+var SHEET_COLS=[130,269,600,734,871,999,1116,1211,1515,1614,1716,1823,1958,2082,2532,3396];
+var SHEET_SUB=[0,.197,.355,.516,.661,.822,1]; // 人数〜幼 の細かい区切り（人数の列のかたまりの中の比率）
+function _loadScript(src){
+  return new Promise(function(res,rej){
+    if(document.querySelector('script[data-src="'+src+'"]'))return res();
+    var s=document.createElement('script');s.src=src;s.dataset.src=src;
+    s.onload=function(){res();};s.onerror=function(){s.remove();rej(new Error('部品を読み込めませんでした（インターネットにつながっているか確認してください）'));};
+    document.head.appendChild(s);
+  });
+}
+var _sheetTess=null;
+async function _sheetWorkers(progress){
+  if(_sheetTess)return _sheetTess;
+  progress('読み取りの準備中…（初回は少し時間がかかります）');
+  await _loadScript(SHEET_LIB.tess);
+  var opt=function(l){return {workerPath:SHEET_LIB.tessWorker,corePath:SHEET_LIB.tessCore,langPath:SHEET_LIB.lang+l+'/4.0.0_best_int'};};
+  var e=await Tesseract.createWorker('eng',1,opt('eng'));
+  var j=await Tesseract.createWorker('jpn',1,opt('jpn'));
+  _sheetTess={e:e,j:j};
+  return _sheetTess;
+}
+async function _sheetPages(file,progress){
+  var pages=[];
+  if(/pdf/i.test(file.type)||/\.pdf$/i.test(file.name)){
+    progress('PDFを開いています…');
+    await _loadScript(SHEET_LIB.pdf);
+    pdfjsLib.GlobalWorkerOptions.workerSrc=SHEET_LIB.pdfWorker;
+    var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+    for(var i=1;i<=pdf.numPages;i++){
+      var pg=await pdf.getPage(i);
+      var v0=pg.getViewport({scale:1});
+      var vp=pg.getViewport({scale:3508/Math.max(v0.width,v0.height)}); // 長い辺を約3500px（A4・300dpi）に
+      var c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+      var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+      await pg.render({canvasContext:x,viewport:vp}).promise;
+      pages.push(c);
+    }
+  }else{
+    progress('画像を開いています…');
+    var img=await new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im);};im.onerror=rej;im.src=URL.createObjectURL(file);});
+    var k=3508/Math.max(img.width,img.height);
+    var c2=document.createElement('canvas');c2.width=Math.round(img.width*k);c2.height=Math.round(img.height*k);
+    var x2=c2.getContext('2d');x2.fillStyle='#fff';x2.fillRect(0,0,c2.width,c2.height);x2.drawImage(img,0,0,c2.width,c2.height);
+    pages.push(c2);
+  }
+  return pages;
+}
+function _sheetRot(src,deg){
+  var r=deg*Math.PI/180,s=Math.abs(Math.sin(r)),co=Math.abs(Math.cos(r));
+  var w=Math.round(src.width*co+src.height*s),h=Math.round(src.width*s+src.height*co);
+  var c=document.createElement('canvas');c.width=w;c.height=h;
+  var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);
+  x.translate(w/2,h/2);x.rotate(r);x.drawImage(src,-src.width/2,-src.height/2);
+  return c;
+}
+function _sheetDark(c){ // 黒っぽい点を1、白を0
+  var d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n=c.width*c.height,g=new Uint8Array(n);
+  for(var i=0,j=0;j<n;i+=4,j++)g[j]=(d[i]*3+d[i+1]*6+d[i+2])<1600?1:0;
+  return g;
+}
+function _sheetGroup(v,gap){
+  var out=[];
+  v.forEach(function(x){var l=out[out.length-1];if(l&&x-l[l.length-1]<=gap)l.push(x);else out.push([x]);});
+  return out.map(function(a){return Math.round(a.reduce(function(s,x){return s+x;},0)/a.length);});
+}
+// 少しの傾きを直す（横線がいちばんくっきりする角度を探す）
+function _sheetDeskew(c){
+  var sw=Math.round(c.width/4),sh=Math.round(c.height/4);
+  var sm=document.createElement('canvas');sm.width=sw;sm.height=sh;
+  var sx=sm.getContext('2d');sx.fillStyle='#fff';sx.fillRect(0,0,sw,sh);sx.drawImage(c,0,0,sw,sh);
+  var best=0,bestS=-1;
+  for(var a=-1.2;a<=1.21;a+=0.1){
+    var r=_sheetRot(sm,a),g=_sheetDark(r),W=r.width,H=r.height,x0=Math.round(W*.05),x1=Math.round(W*.95),s=0;
+    for(var y=0;y<H;y++){var n=0,o=y*W;for(var x=x0;x<x1;x++)n+=g[o+x];var p=n/(x1-x0);s+=p*p;}
+    if(s>bestS){bestS=s;best=a;}
+  }
+  return Math.abs(best)<0.05?c:_sheetRot(c,best);
+}
+// 表の線を探す。rows：各行の上下、cols：列の区切り
+function _sheetGrid(c){
+  var W=c.width,H=c.height,g=_sheetDark(c);
+  var x0=Math.round(W*.03),x1=Math.round(W*.97),ys=[];
+  for(var y=0;y<H;y++){var n=0,o=y*W;for(var x=x0;x<x1;x++)n+=g[o+x];if(n/(x1-x0)>0.45)ys.push(y);}
+  var Y=_sheetGroup(ys,8);
+  if(Y.length<4)return null;
+  // 行の高さがそろって続くところ＝表（いちばん長く続くところ）
+  var gaps=[];for(var i=1;i<Y.length;i++)gaps.push(Y[i]-Y[i-1]);
+  var sg=gaps.slice().sort(function(a,b){return a-b;}),med=sg[Math.floor(sg.length/2)];
+  var bs=0,bl=0,cs=0,cl=0;
+  gaps.forEach(function(gp,i){if(gp>=med*.7&&gp<=med*1.4){if(!cl)cs=i;cl++;if(cl>bl){bl=cl;bs=cs;}}else cl=0;});
+  if(bl<3)return null;
+  var TY=Y.slice(bs,bs+bl+1),top=TY[0],bot=TY[TY.length-1];
+  // 縦の線
+  var xs=[],cp=new Float32Array(W);
+  for(var y2=top;y2<bot;y2++){var o2=y2*W;for(var x2=0;x2<W;x2++)cp[x2]+=g[o2+x2];}
+  for(var x3=0;x3<W;x3++){cp[x3]/=(bot-top);if(cp[x3]>0.5)xs.push(x3);}
+  var X=_sheetGroup(xs,8);
+  if(X.length<4)return null;
+  var L=X[0],R=X[X.length-1],T0=SHEET_COLS[0],T1=SHEET_COLS[SHEET_COLS.length-1];
+  // 決まった列の位置（比率）にいちばん近い線を使う
+  var cols=SHEET_COLS.map(function(t){
+    var e=L+(t-T0)/(T1-T0)*(R-L),bx=null;
+    X.forEach(function(xx){if(Math.abs(xx-e)<(R-L)*.015&&(bx===null||Math.abs(xx-e)<Math.abs(bx-e)))bx=xx;});
+    return bx===null?Math.round(e):bx;
+  });
+  // 人数〜幼の細かい区切り（点線）：比率の近くでいちばん濃い所
+  var a0=cols[7],a1=cols[8];
+  var sub=SHEET_SUB.map(function(r,i){
+    var e=Math.round(a0+r*(a1-a0));if(i===0||i===SHEET_SUB.length-1)return e;
+    var bx=e,bv=-1;for(var d=-12;d<=12;d++){if(cp[e+d]>bv){bv=cp[e+d];bx=e+d;}}return bx;
+  });
+  var rows=[];for(var k=1;k<TY.length-1;k++)rows.push([TY[k],TY[k+1]]); // 1行目は見出し
+  return {rows:rows,cols:cols,sub:sub,g:g,W:W,flipped:(cols[1]-cols[0])>(cols[15]-cols[14])};
+}
+function _sheetInk(G,x0,y0,x1,y1){
+  var n=0,t=0;for(var y=y0;y<y1;y++){var o=y*G.W;for(var x=x0;x<x1;x++){n+=G.g[o+x];t++;}}return t?n/t:0;
+}
+function _sheetCrop(c,x0,y0,x1,y1,scale,pad){
+  scale=scale||1;pad=pad||0;
+  var w=Math.max(1,Math.round((x1-x0)*scale)),h=Math.max(1,Math.round((y1-y0)*scale));
+  var o=document.createElement('canvas');o.width=w+pad*2;o.height=h+pad*2;
+  var x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);
+  x.drawImage(c,x0,y0,x1-x0,y1-y0,pad,pad,w,h);
+  return o;
+}
+async function _sheetOcr(w,cv,params){
+  await w.setParameters(params);
+  var r=await w.recognize(cv);
+  return {t:(r.data.text||'').replace(/\s+/g,''),c:Math.round(r.data.confidence||0)};
+}
+// 読んだ部屋番号を、アプリの部屋の並びに合わせる（順番は崩さない）
+function _sheetAlignRooms(reads,ALL){
+  var n=reads.length,m=ALL.length,INF=1e9;
+  var dist=function(a,b){
+    if(!a)return 1.5;if(a===b)return 0;
+    var d=Math.abs(a.length-b.length);for(var i=0;i<Math.min(a.length,b.length);i++)if(a[i]!==b[i])d++;return d;
+  };
+  var dp=[],bk=[];
+  for(var i=0;i<=n;i++){dp.push(new Array(m+1).fill(INF));bk.push(new Array(m+1).fill(0));}
+  for(var j=0;j<=m;j++)dp[0][j]=0;
+  for(var i2=1;i2<=n;i2++){
+    var bestK=0;
+    for(var j2=1;j2<=m;j2++){
+      if(dp[i2-1][j2-1]<dp[i2-1][bestK])bestK=j2-1; // 前の行はそれより前の部屋
+      var r=reads[i2-1];
+      dp[i2][j2]=dp[i2-1][bestK]+dist(r.t,ALL[j2-1])*(r.c>=50?1:.5);bk[i2][j2]=bestK;
+    }
+  }
+  var jj=1;for(var j3=1;j3<=m;j3++)if(dp[n][j3]<dp[n][jj])jj=j3;
+  var out=new Array(n);
+  for(var i3=n;i3>=1;i3--){out[i3-1]=ALL[jj-1];jj=bk[i3][jj];}
+  return out;
+}
+function _sheetVenue(t,venues){
+  var best='',bs=0;
+  venues.forEach(function(v){var s=0;v.split('').forEach(function(ch){if(t.indexOf(ch)>=0)s++;});if(s>bs){bs=s;best=v;}});
+  return best;
+}
+var SHEET_ALG=/アレル|ＡＬＧ|ALG|抜き|ぬき|除去|NG|ＮＧ|不可|食べられ|苦手/;
+async function readSheetFile(file,progress){
+  var pages=await _sheetPages(file,progress);
+  var W=await _sheetWorkers(progress);
+  var ALL=Array.from(document.querySelectorAll('#em-room option')).map(function(o){return o.value;}).filter(function(v){return /^\d+$/.test(v);});
+  var venues=Array.from(document.querySelectorAll('#em-dinner-venue option')).map(function(o){return o.value;}).filter(Boolean);
+  var D='0123456789';
+  var result=[];
+  for(var p=0;p<pages.length;p++){
+    progress((pages.length>1?(p+1)+'ページ目：':'')+'表を探しています…');
+    var c=pages[p];
+    if(c.height>c.width)c=_sheetRot(c,90); // 指示書は横向きの表
+    c=_sheetDeskew(c);
+    var G=_sheetGrid(c);
+    if(G&&G.flipped){c=_sheetRot(c,180);G=_sheetGrid(c);}
+    if(!G||G.rows.length<2)continue;
+    var C=G.cols,S=G.sub;
+    var cell=function(r,x0,x1){return [x0+6,r[0]+6,x1-6,r[1]-6];};
+    // 部屋番号（全部の行）
+    var reads=[];
+    for(var i=0;i<G.rows.length;i++){
+      progress((pages.length>1?(p+1)+'ページ目：':'')+'部屋番号を読んでいます… '+(i+1)+'/'+G.rows.length);
+      var b=cell(G.rows[i],C[0],C[1]);
+      reads.push(await _sheetOcr(W.e,_sheetCrop(c,b[0],b[1],b[2],b[3]),{tessedit_char_whitelist:D,tessedit_pageseg_mode:'7'}));
+    }
+    var rooms=_sheetAlignRooms(reads,ALL);
+    var used=[];
+    G.rows.forEach(function(r,i){
+      var ink=function(x0,x1){var b=cell(r,x0,x1);return _sheetInk(G,b[0],b[1],b[2],b[3]);};
+      if(ink(C[2],C[3])>0.01||ink(C[4],C[5])>0.01||ink(C[5],C[6])>0.01||ink(S[0],S[1])>0.006)used.push(i);
+    });
+    for(var u=0;u<used.length;u++){
+      var i4=used[u],r=G.rows[i4],rh=r[1]-r[0];
+      progress((pages.length>1?(p+1)+'ページ目：':'')+'読み取り中… '+(u+1)+'/'+used.length+'部屋');
+      var inkOf=function(x0,x1){var b=cell(r,x0,x1);return _sheetInk(G,b[0],b[1],b[2],b[3]);};
+      var ocr=async function(w,x0,x1,params,scale,pad){var b=cell(r,x0,x1);return _sheetOcr(w,_sheetCrop(c,b[0],b[1],b[2],b[3],scale,pad),params);};
+      var dig=async function(x0,x1){return inkOf(x0,x1)>0.006?ocr(W.e,x0,x1,{tessedit_char_whitelist:D,tessedit_pageseg_mode:'10'}):{t:'',c:100};};
+      var row={room:rooms[i4],read:reads[i4].t,roomConf:reads[i4].c,low:{}};
+      row.fixed=row.room!==reads[i4].t;
+      var vv=await ocr(W.j,C[2],C[3],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'});
+      row.venue=_sheetVenue(vv.t,venues);if(!row.venue||vv.c<50)row.low.venue=1;
+      var hasDin=inkOf(C[4],C[5])>0.01,hasBf=inkOf(C[5],C[6])>0.01;
+      var dn=hasDin?await ocr(W.j,C[4],C[5],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'7'}):{t:'',c:100};
+      row.din=!hasDin?'':(/中|華/.test(dn.t)?'中華':(/会|席/.test(dn.t)?'会席':''));
+      if(hasDin&&!row.din)row.low.din=1;
+      row.stayType=hasDin?'normal':(hasBf?'breakfast':'sudomari');
+      // 泊目/泊数（斜めの分数：左上と右下）
+      var sx0=C[6]+4,sx1=C[7]-4,sw=sx1-sx0;
+      var s1=await _sheetOcr(W.e,_sheetCrop(c,sx0,r[0]+4,sx0+Math.round(sw*.45),r[0]+Math.round(rh*.62),2,20),{tessedit_char_whitelist:D,tessedit_pageseg_mode:'10'});
+      var s2=await _sheetOcr(W.e,_sheetCrop(c,sx0+Math.round(sw*.68),r[0]+Math.round(rh*.42),sx1,r[1]-2,2,20),{tessedit_char_whitelist:D,tessedit_pageseg_mode:'10'});
+      row.sd=parseInt(s1.t)||1;row.sn=parseInt(s2.t)||1;
+      if(!s1.t||s1.c<60||row.sd>9)row.low.sd=1,row.sd=Math.min(row.sd,9);
+      if(!s2.t||s2.c<60||row.sn>9)row.low.sn=1,row.sn=Math.min(row.sn,9);
+      if(row.sd>row.sn){row.low.sd=row.low.sn=1;}
+      // 人数
+      var pax=await dig(S[0],S[1]),m=await dig(S[1],S[2]),f=await dig(S[2],S[3]),a=await dig(S[3],S[4]),bb=await dig(S[4],S[5]),bz=await dig(S[5],S[6]);
+      var num=function(o){return parseInt(o.t)||0;};
+      row.pax=num(pax);row.m=num(m);row.f=num(f);row.ca=num(a);row.cb=num(bb);row.baby=num(bz);
+      [['m',m],['f',f],['ca',a],['cb',bb],['baby',bz]].forEach(function(x){if(x[1].t&&x[1].c<60)row.low[x[0]]=1;});
+      if(row.pax!==row.m+row.f+row.ca+row.cb+row.baby)row.low.pax=1;
+      // 時間（印刷されていれば。手書きはたいてい読めない）
+      var tm=async function(x0,x1){
+        if(inkOf(x0,x1)<=0.01)return {v:'',low:0};
+        var o=await ocr(W.e,x0,x1,{tessedit_char_whitelist:D+':',tessedit_pageseg_mode:'7'});
+        var t=normTime(o.t);return (o.c>=60&&t)?{v:t,low:0}:{v:'',low:1};
+      };
+      var dt=await tm(C[8],C[9]),bt=await tm(C[9],C[10]);
+      row.dinner=dt.v;row.breakfast=bt.v;if(dt.low)row.low.dinner=1;if(bt.low)row.low.breakfast=1;
+      // 備考（参考。アレルギーらしい言葉があれば知らせる）
+      var notes=[];
+      if(inkOf(C[13],C[14])>0.004)notes.push((await ocr(W.j,C[13],C[14],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t);
+      if(inkOf(C[14],C[15])>0.004)notes.push((await ocr(W.j,C[14],C[15],{tessedit_char_whitelist:'',tessedit_pageseg_mode:'6'})).t);
+      row.noteRead=notes.filter(Boolean).join(' / ');
+      row.alg=SHEET_ALG.test(row.noteRead);
+      // 確認用に、その行の画像（部屋名〜朝食時間）
+      var sk=900/(C[10]-C[0]+8),strip=_sheetCrop(c,C[0]-4,r[0]-4,C[10]+4,r[1]+4,sk);
+      var sxx=strip.getContext('2d');sxx.fillStyle='#e8e6e2';sxx.fillRect((C[1]-C[0]+8)*sk,0,(C[2]-C[1]-6)*sk,strip.height); // お客様名は消す
+      row.img=strip.toDataURL('image/jpeg',.7);
+      result.push(row);
+    }
+  }
+  return result;
+}
+
+// --- 画面 ---
+function onSheetFileSelected(input){
+  var f=input.files&&input.files[0];input.value='';
+  if(!f)return;
+  if((window._userRole||'viewer')==='viewer'){showToast('ログインが必要です');return;}
+  var ov=document.createElement('div');
+  ov.id='sheet-progress';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:450;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML='<div style="background:var(--surface);border-radius:var(--rl);padding:22px 20px;max-width:340px;width:100%;text-align:center;">'
+    +'<div style="font-size:28px;">📄</div><div style="font-size:15px;font-weight:700;margin:6px 0;">指示書を読み取っています</div>'
+    +'<div id="sheet-progress-msg" style="font-size:12px;color:var(--t2);min-height:18px;"></div>'
+    +'<div style="font-size:11px;color:var(--t3);margin-top:10px;">部屋が多いと1〜2分かかります</div></div>';
+  document.body.appendChild(ov);
+  var progress=function(m){var e=document.getElementById('sheet-progress-msg');if(e)e.textContent=m;};
+  readSheetFile(f,progress).then(function(rows){
+    ov.remove();
+    if(!rows.length){alert('指示書の表が見つかりませんでした。\n複合機でスキャンした指示書のPDFを選んでください（写真だと読めないことがあります）。');return;}
+    openSheetConfirm(rows);
+  }).catch(function(e){
+    ov.remove();console.error(e);
+    alert('読み取りできませんでした。\n'+(e&&e.message?e.message:e));
+  });
+}
+function openSheetConfirm(rows){
+  var ALL=Array.from(document.querySelectorAll('#em-room option')).map(function(o){return o.value;}).filter(function(v){return /^\d+$/.test(v);});
+  var venues=Array.from(document.querySelectorAll('#em-dinner-venue option')).map(function(o){return o.value;}).filter(Boolean);
+  var TYPES=['会席','会席2日目','会席3日目','中華','朝食のみ','素泊まり'];
+  rows.forEach(function(r){
+    r.on=true;r.addNote='';
+    r.type=r.stayType==='breakfast'?'朝食のみ':r.stayType==='sudomari'?'素泊まり':(r.din==='中華'?'中華':(r.sd>=2?(r.sd>=3?'会席3日目':'会席2日目'):'会席'));
+  });
+  var old=document.getElementById('sheet-confirm');if(old)old.remove();
+  var ov=document.createElement('div');ov.id='sheet-confirm';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:420;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px;';
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--surface);border-radius:var(--rl);width:100%;max-width:760px;margin:0 auto;';
+  ov.appendChild(box);
+  var LOW='background:#fff7d6;border-color:#e0b000;';
+  var inp=function(st){return 'padding:6px 6px;border:.5px solid var(--border2);border-radius:6px;font-size:14px;font-family:inherit;background:var(--surface);color:var(--text);box-sizing:border-box;'+(st||'');};
+  function render(){
+    var n=rows.filter(function(r){return r.on;}).length,pax=0;
+    rows.forEach(function(r){if(r.on)pax+=r.m+r.f+r.ca+r.cb+r.baby;});
+    var h='<div style="position:sticky;top:-12px;z-index:2;background:var(--surface);border-radius:var(--rl) var(--rl) 0 0;padding:14px 16px 10px;border-bottom:.5px solid var(--border);">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'
+      +'<div style="font-size:16px;font-weight:700;">📄 指示書の読み取り結果</div>'
+      +'<button type="button" data-act="close" style="background:none;border:none;font-size:22px;color:var(--t3);cursor:pointer;">✕</button></div>'
+      +'<div style="font-size:12px;color:var(--t2);margin-top:4px;line-height:1.6;">取り込む日：<b>'+formatDate(selectedDate)+'</b>　'+n+'部屋・'+pax+'名<br>'
+      +'各部屋の下の画像（指示書の行）と見比べて直してください。<span style="'+LOW+'padding:0 4px;border:1px solid #e0b000;border-radius:4px;">黄色</span>は読み取りに自信がない所、🟠は部屋番号を前後から補正した所です。</div></div>'
+      +'<div style="padding:8px 12px 4px;">';
+    rows.forEach(function(r,i){
+      var ex=GUESTS.find(function(g){return g.room===r.room;});
+      var dupe=rows.filter(function(x){return x.on&&x.room===r.room;}).length>1;
+      h+='<div style="border:1.5px solid '+(r.on?(r.fixed?'#b87333':'var(--border2)'):'var(--border)')+';border-radius:12px;padding:10px;margin-bottom:10px;'+(r.on?'':'opacity:.5;')+'">'
+        +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        +'<label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--t2);"><input type="checkbox" data-i="'+i+'" data-k="on"'+(r.on?' checked':'')+'>取り込む</label>'
+        +'<select data-i="'+i+'" data-k="room" style="'+inp('font-size:18px;font-weight:800;padding:4px 6px;'+(r.fixed?'background:#fdf3e7;border-color:#b87333;':''))+'">'
+        +ALL.map(function(v){return '<option'+(v===r.room?' selected':'')+'>'+v+'</option>';}).join('')+'</select>'
+        +(r.fixed?'<span style="font-size:11px;color:#b87333;font-weight:700;">🟠 読んだ文字「'+escHtml(String(r.read||'—'))+'」から補正</span>':'')
+        +(ex?'<span style="font-size:11px;color:var(--blue);background:var(--blue-l);padding:2px 6px;border-radius:8px;">今のお客さんを更新</span>':'<span style="font-size:11px;color:var(--green);background:var(--green-l);padding:2px 6px;border-radius:8px;">新しく追加</span>')
+        +(dupe?'<span style="font-size:11px;color:var(--red);font-weight:700;">⚠ 同じ部屋番号が2つあります</span>':'')
+        +(r.alg?'<span style="font-size:11px;color:#fff;background:var(--red);padding:2px 6px;border-radius:8px;font-weight:700;">⚠ アレルギーの記載があるかも</span>':'')
+        +'</div>'
+        +'<img src="'+r.img+'" alt="" style="display:block;width:100%;margin:8px 0;border:.5px solid var(--border);border-radius:4px;">'
+        +'<div style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;font-size:11px;color:var(--t3);">';
+      [['m','男'],['f','女'],['ca','子A'],['cb','子B'],['baby','添い寝']].forEach(function(x){
+        h+='<label style="display:flex;flex-direction:column;gap:2px;">'+x[1]+'<input type="number" min="0" inputmode="numeric" data-i="'+i+'" data-k="'+x[0]+'" value="'+r[x[0]]+'" style="'+inp('width:52px;'+(r.low[x[0]]||r.low.pax?LOW:''))+'"></label>';
+      });
+      h+='<label style="display:flex;flex-direction:column;gap:2px;">会場<select data-i="'+i+'" data-k="venue" style="'+inp(r.low.venue?LOW:'')+'"><option value="">－</option>'
+        +venues.map(function(v){return '<option'+(v===r.venue?' selected':'')+'>'+escHtml(v)+'</option>';}).join('')+'</select></label>';
+      h+='<label style="display:flex;flex-direction:column;gap:2px;">夕食<select data-i="'+i+'" data-k="type" style="'+inp(r.low.din?LOW:'')+'">'
+        +TYPES.map(function(v){return '<option'+(v===r.type?' selected':'')+'>'+v+'</option>';}).join('')+'</select></label>';
+      h+='<label style="display:flex;flex-direction:column;gap:2px;">泊目<input type="number" min="1" max="9" data-i="'+i+'" data-k="sd" value="'+r.sd+'" style="'+inp('width:48px;'+(r.low.sd?LOW:''))+'"></label>'
+        +'<label style="display:flex;flex-direction:column;gap:2px;">泊数<input type="number" min="1" max="9" data-i="'+i+'" data-k="sn" value="'+r.sn+'" style="'+inp('width:48px;'+(r.low.sn?LOW:''))+'"></label>'
+        +'<label style="display:flex;flex-direction:column;gap:2px;">夕食時間<input data-i="'+i+'" data-k="dinner" value="'+escHtml(r.dinner)+'" placeholder="なし" style="'+inp('width:70px;'+(r.low.dinner?LOW:''))+'"></label>'
+        +'<label style="display:flex;flex-direction:column;gap:2px;">朝食時間<input data-i="'+i+'" data-k="breakfast" value="'+escHtml(r.breakfast)+'" placeholder="なし" style="'+inp('width:70px;'+(r.low.breakfast?LOW:''))+'"></label>'
+        +'</div>'
+        +(r.low.pax?'<div style="font-size:11px;color:#a07000;margin-top:4px;">人数の合計（指示書は'+r.pax+'名）と内訳が合いません。画像を見て確かめてください。</div>':'')
+        +(r.low.dinner||r.low.breakfast?'<div style="font-size:11px;color:#a07000;margin-top:4px;">時間が手書きのようで読めませんでした。画像を見て入れてください。</div>':'')
+        +'<label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:11px;color:var(--t3);">備考に追加<input data-i="'+i+'" data-k="addNote" value="'+escHtml(r.addNote)+'" placeholder="アレルギーなど（空なら追加しない）" style="'+inp('flex:1;min-width:0;')+'"></label>'
+        +(r.noteRead?'<div style="font-size:11px;color:var(--t2);background:var(--surface2);border-radius:6px;padding:4px 6px;margin-top:6px;word-break:break-all;">備考の読み取り（参考・読み違いあり）：'+escHtml(r.noteRead)+'</div>':'')
+        +'</div>';
+    });
+    h+='</div><div style="position:sticky;bottom:-12px;background:var(--surface);border-top:.5px solid var(--border);padding:10px 16px 14px;border-radius:0 0 var(--rl) var(--rl);display:grid;grid-template-columns:1fr 2fr;gap:8px;">'
+      +'<button type="button" data-act="close" style="padding:12px;border-radius:var(--r);border:.5px solid var(--border2);background:none;color:var(--t2);font-size:13px;cursor:pointer;">キャンセル</button>'
+      +'<button type="button" data-act="import" style="padding:12px;border-radius:var(--r);border:none;background:var(--green);color:#fff;font-size:14px;font-weight:700;cursor:pointer;">✅ '+n+'部屋を取り込む</button></div>';
+    var st=ov.scrollTop;box.innerHTML=h;ov.scrollTop=st;
+    box.querySelectorAll('[data-act="close"]').forEach(function(b){b.onclick=function(){if(confirm('読み取った内容を取り込まずに閉じますか？'))ov.remove();};});
+    box.querySelector('[data-act="import"]').onclick=doImport;
+    box.querySelectorAll('[data-k]').forEach(function(el){
+      var ev=(el.tagName==='SELECT'||el.type==='checkbox')?'change':'input';
+      el.addEventListener(ev,function(){
+        var r=rows[+el.dataset.i],k=el.dataset.k;
+        if(k==='on')r.on=el.checked;
+        else if(['m','f','ca','cb','baby','sd','sn'].indexOf(k)>=0){r[k]=Math.max(0,parseInt(el.value)||0);delete r.low[k];delete r.low.pax;}
+        else {r[k]=el.value;delete r.low[k==='type'?'din':k];}
+        if(k==='room'){r.fixed=false;}
+        if(k==='on'||k==='room')render();
+        else{var nb=box.querySelector('[data-act="import"]');if(nb)nb.textContent='✅ '+rows.filter(function(x){return x.on;}).length+'部屋を取り込む';}
+      });
+    });
+  }
+  function doImport(){
+    var list=rows.filter(function(r){return r.on;});
+    if(!list.length){showToast('取り込む部屋がありません');return;}
+    var seen={};
+    for(var i=0;i<list.length;i++){if(seen[list[i].room]){alert(list[i].room+'号室が2つあります。部屋番号を直してください。');return;}seen[list[i].room]=1;}
+    for(var j=0;j<list.length;j++){
+      var r=list[j];
+      ['dinner','breakfast'].forEach(function(k){var t=normTime(r[k]);r[k]=t||'';});
+    }
+    var add=0,upd=0;
+    list.forEach(function(r){
+      var stayType=r.type==='朝食のみ'?'breakfast':r.type==='素泊まり'?'sudomari':'normal';
+      var sd=Math.max(1,r.sd||1),sn=Math.max(sd,r.sn||1);
+      var ci=new Date(selectedDate.getFullYear(),selectedDate.getMonth(),selectedDate.getDate()-(sd-1));
+      var u={man:(r.m||0)+(r.f||0),woman:0,ca:r.ca||0,cb:r.cb||0,baby:r.baby||0,
+        stayType:stayType,dinnerType:stayType==='normal'?r.type:'会席',
+        dinnerVenue:stayType==='normal'?r.venue:'',breakfastVenue:stayType==='sudomari'?'':r.venue,
+        nights:sn,checkInDate:getDateKey(ci)};
+      if(stayType==='normal'&&r.dinner)u.dinner=r.dinner;
+      if(stayType!=='normal')u.dinner='';
+      if(stayType!=='sudomari'&&r.breakfast)u.breakfast=r.breakfast;
+      if(stayType==='sudomari')u.breakfast='';
+      var g=GUESTS.find(function(x){return x.room===r.room;});
+      var note=String(r.addNote||'').trim();
+      if(g){
+        if(note)u.note=(g.note?g.note+' ':'')+note;
+        Object.assign(g,u);upd++;
+      }else{
+        GUESTS.push(Object.assign({room:r.room,dinner:'',breakfast:'',dinnerTypeChild:'',note:note,badge:'',group:'',
+          dinnerOrder:{special:'',drink:'',charge:''},breakfastOrder:{special:'',drink:'',charge:'',bfDay:''}},u));add++;
+      }
+    });
+    GUESTS.sort(function(a,b){return parseInt(a.room)-parseInt(b.room);});
+    ov.remove();
+    pushData();buildGuests();
+    if(typeof buildCleaning==='function')buildCleaning();
+    sw('guests',document.querySelector('[data-tab="guests"]'));
+    showToast('指示書から取り込みました（追加'+add+'・更新'+upd+'）');
+  }
+  render();
+  document.body.appendChild(ov);
+}
+
 function escHtml(s){return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
 
 // ===== キーボード対応 =====
